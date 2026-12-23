@@ -1,0 +1,7 @@
+{
+  "projects": {
+    "default": "YOUR_FIREBASE_DEV_PROJECT_ID",
+    "dev": "YOUR_FIREBASE_DEV_PROJECT_ID",
+    "production": "YOUR_FIREBASE_PROD_PROJECT_ID"
+  }
+}

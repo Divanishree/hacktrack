@@ -1,0 +1,35 @@
+{
+  "_comment": "COPY TO scripts/provision-config.json (gitignored!) and supply private passwords or set env vars instead. NEVER commit real passwords.",
+  "teamId": "iitm-hackathon-2026",
+  "usernameEmailDomain": "hacktrack.internal",
+  "accounts": [
+    {
+      "username": "Hyprpranav",
+      "displayName": "Hyprpranav",
+      "role": "ADMIN",
+      "title": "Admin",
+      "passwordEnvVar": "HACKTRACK_INIT_PW_HYPRPRANAV"
+    },
+    {
+      "username": "Divanishree",
+      "displayName": "Divanishree",
+      "role": "TEAM_MEMBER",
+      "title": "Team Member",
+      "passwordEnvVar": "HACKTRACK_INIT_PW_DIVANISHREE"
+    },
+    {
+      "username": "Sivasankari",
+      "displayName": "Sivasankari",
+      "role": "TEAM_MEMBER",
+      "title": "Team Member",
+      "passwordEnvVar": "HACKTRACK_INIT_PW_SIVASANKARI"
+    },
+    {
+      "username": "Sujin",
+      "displayName": "Sujin",
+      "role": "TEAM_MEMBER",
+      "title": "Team Member",
+      "passwordEnvVar": "HACKTRACK_INIT_PW_SUJIN"
+    }
+  ]
+}

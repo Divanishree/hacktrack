@@ -1,0 +1,173 @@
+export type UserRole = 'ADMIN' | 'TEAM_MEMBER';
+
+export type TaskPriority = 'High' | 'Medium' | 'Low';
+export type TaskStatus = 'To Do' | 'In Progress' | 'Completed';
+
+export type TaskCategory =
+  | 'Frontend'
+  | 'Backend'
+  | 'AI / ML'
+  | 'Database'
+  | 'Design'
+  | 'Testing'
+  | 'Documentation'
+  | 'Pitch & Demo'
+  | 'DevOps';
+
+export interface TeamMemberSlot {
+  username: 'Hyprpranav' | 'Divanishree' | 'Sivasankari' | 'Sujin';
+  normalizedUsername: string;
+  displayName: string;
+  role: UserRole;
+  title: string;
+  accentFrom: string;
+  accentTo: string;
+  initials: string;
+}
+
+export interface UserProfile {
+  uid: string;
+  username: string;
+  normalizedUsername?: string;
+  displayName: string;
+  role: UserRole;
+  teamId: string;
+  title?: string;
+  email?: string;
+  avatarColor?: string;
+  initials?: string;
+  createdAt: string; // ISO string
+  isActive: boolean;
+  lastLoginAt: string | null;
+  lastActiveAt: string | null;
+}
+
+export interface TaskAttachmentMeta {
+  attachmentId: string;
+  taskId: string;
+  uploadedBy: string;
+  uploadedByName: string;
+  fileName: string;
+  storagePath: string;
+  downloadUrl?: string;
+  fileType: string;
+  fileSize: number;
+  createdAt: string;
+}
+
+export interface TaskHistoryEntry {
+  id: string;
+  by: string;
+  byName: string;
+  action: string;
+  timestamp: string;
+  note?: string;
+}
+
+export interface TaskItem {
+  taskId: string;
+  title: string;
+  description: string;
+  createdBy: string;
+  assignedTo: string;
+  teamId: string;
+  category: TaskCategory;
+  priority: TaskPriority;
+  status: TaskStatus;
+  createdAt: string;
+  startDate: string; // YYYY-MM-DD
+  dueDate: string; // YYYY-MM-DD
+  completedAt: string | null;
+  updatedAt: string;
+  isPersonal?: boolean;
+  attachments?: TaskAttachmentMeta[];
+  history?: TaskHistoryEntry[];
+}
+
+export interface DailyReflection {
+  reflectionId: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  teamId: string;
+  date: string; // YYYY-MM-DD
+  accomplishments: string;
+  learnings: string;
+  challenges: string;
+  tomorrowPlan: string;
+  rating: 1 | 2 | 3 | 4 | 5;
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type ActivityAction =
+  | 'LOGIN'
+  | 'LOGOUT'
+  | 'ACCOUNT_CREATED'
+  | 'TASK_CREATED'
+  | 'TASK_ASSIGNED'
+  | 'TASK_UPDATED'
+  | 'TASK_COMPLETED'
+  | 'TASK_REOPENED'
+  | 'TASK_DELETED'
+  | 'REFLECTION_SUBMITTED'
+  | 'FILE_UPLOADED'
+  | 'MEMBER_UPDATED'
+  | 'ANNOUNCEMENT_SENT'
+  | 'REPORT_EXPORTED';
+
+export interface ActivityLog {
+  activityId: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  teamId: string;
+  action: ActivityAction;
+  taskId?: string | null;
+  taskTitle?: string | null;
+  timestamp: string;
+  details: string;
+}
+
+export type NotificationType =
+  | 'TASK_ASSIGNED'
+  | 'TASK_UPDATED'
+  | 'DEADLINE_SOON'
+  | 'OVERDUE'
+  | 'REFLECTION_REMINDER'
+  | 'ANNOUNCEMENT'
+  | 'ACHIEVEMENT';
+
+export interface AppNotification {
+  notificationId: string;
+  recipientId: string; // uid or 'ALL'
+  teamId: string;
+  title: string;
+  message: string;
+  type: NotificationType;
+  relatedTaskId?: string | null;
+  dedupeKey?: string | null;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface MemberStats {
+  user: UserProfile;
+  assigned: number;
+  completed: number;
+  pending: number;
+  inProgress: number;
+  overdue: number;
+  completionRate: number;
+  onTimeRate: number;
+  reflectionsCount: number;
+  uploadsCount: number;
+  tasksCompletedThisWeek: number;
+  score: number;
+}
+
+export interface DateRangeFilter {
+  preset: '7d' | '14d' | '30d' | 'all';
+  label: string;
+}

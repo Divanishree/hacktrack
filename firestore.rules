@@ -1,0 +1,207 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helper functions ──────────────────────────────────────────────────────
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function authEmail() {
+      return request.auth.token.email;
+    }
+
+    function isPredefinedAdminEmail() {
+      return isSignedIn() && authEmail() == 'hyprpranav@hacktrack.internal';
+    }
+
+    function isPredefinedMemberEmail() {
+      return isSignedIn() && authEmail() in [
+        'divanishree@hacktrack.internal',
+        'sivasankari@hacktrack.internal',
+        'sujin@hacktrack.internal'
+      ];
+    }
+
+    function isPredefinedTeamEmail() {
+      return isPredefinedAdminEmail() || isPredefinedMemberEmail();
+    }
+
+    function hasUserProfile() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return isPredefinedAdminEmail() || (
+        isSignedIn() && (
+          request.auth.token.role == 'ADMIN' ||
+          (hasUserProfile() && userDoc().data.role == 'ADMIN')
+        )
+      );
+    }
+
+    function isSameTeam(teamId) {
+      return hasUserProfile() && userDoc().data.teamId == teamId;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // ── Predefined usernames registry (atomic once-only claim) ───────────────
+    match /usernames/{normalizedUsername} {
+      allow read: if isSignedIn();
+      allow create: if isPredefinedTeamEmail() &&
+        !exists(/databases/$(database)/documents/usernames/$(normalizedUsername)) &&
+        request.resource.data.uid == request.auth.uid &&
+        authEmail() == (normalizedUsername + '@hacktrack.internal') && (
+          (normalizedUsername == 'hyprpranav' && request.resource.data.role == 'ADMIN') ||
+          (normalizedUsername != 'hyprpranav' && request.resource.data.role == 'TEAM_MEMBER')
+        );
+      allow update, delete: if false; // Cannot reclaim or overwrite
+    }
+
+    // ── User profiles ─────────────────────────────────────────────────────────
+    match /users/{userId} {
+      allow read: if isAdmin() || isOwner(userId) || (hasUserProfile() && isSameTeam(resource.data.teamId));
+
+      // Self-service first-time profile creation locked strictly to predefined email + fixed role
+      allow create: if isOwner(userId) && isPredefinedTeamEmail() &&
+        request.resource.data.uid == request.auth.uid && (
+          (isPredefinedAdminEmail() &&
+            request.resource.data.role == 'ADMIN' &&
+            request.resource.data.normalizedUsername == 'hyprpranav') ||
+          (isPredefinedMemberEmail() &&
+            request.resource.data.role == 'TEAM_MEMBER' &&
+            authEmail() == (request.resource.data.normalizedUsername + '@hacktrack.internal'))
+        );
+
+      // Users can update only safe fields — NEVER role, uid, username, teamId, or isActive
+      allow update: if isAdmin() || (
+        isOwner(userId) &&
+        request.resource.data.role == resource.data.role &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.username == resource.data.username &&
+        request.resource.data.teamId == resource.data.teamId &&
+        request.resource.data.isActive == resource.data.isActive
+      );
+
+      allow delete: if false;
+    }
+
+    // ── Tasks ─────────────────────────────────────────────────────────────────
+    match /tasks/{taskId} {
+      allow read: if isAdmin() || (
+        hasUserProfile() &&
+        isSameTeam(resource.data.teamId) && (
+          resource.data.assignedTo == request.auth.uid ||
+          resource.data.createdBy == request.auth.uid ||
+          resource.data.isPersonal != true
+        )
+      );
+
+      allow create: if isSignedIn() && hasUserProfile() && (
+        isAdmin() || (
+          request.resource.data.createdBy == request.auth.uid &&
+          request.resource.data.assignedTo == request.auth.uid &&
+          request.resource.data.teamId == userDoc().data.teamId
+        )
+      ) &&
+      request.resource.data.title is string &&
+      request.resource.data.title.size() > 0 &&
+      request.resource.data.title.size() <= 200 &&
+      request.resource.data.priority in ['High', 'Medium', 'Low'] &&
+      request.resource.data.status in ['To Do', 'In Progress', 'Completed'];
+
+      allow update: if isAdmin() || (
+        hasUserProfile() &&
+        (resource.data.assignedTo == request.auth.uid || resource.data.createdBy == request.auth.uid) &&
+        request.resource.data.createdBy == resource.data.createdBy &&
+        request.resource.data.teamId == resource.data.teamId &&
+        request.resource.data.assignedTo == resource.data.assignedTo
+      );
+
+      allow delete: if isAdmin() || (
+        hasUserProfile() &&
+        resource.data.createdBy == request.auth.uid &&
+        resource.data.assignedTo == request.auth.uid
+      );
+    }
+
+    // ── Daily Reflections ─────────────────────────────────────────────────────
+    match /dailyReflections/{reflectionId} {
+      allow read: if isAdmin() || isOwner(resource.data.userId);
+
+      allow create: if isSignedIn() &&
+        hasUserProfile() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.teamId == userDoc().data.teamId &&
+        request.resource.data.rating >= 1 &&
+        request.resource.data.rating <= 5;
+
+      allow update: if isOwner(resource.data.userId) &&
+        request.resource.data.userId == resource.data.userId;
+
+      allow delete: if isAdmin() || isOwner(resource.data.userId);
+    }
+
+    // ── Activity Logs (append-only; protected from tampering) ─────────────────
+    match /activityLogs/{activityId} {
+      allow read: if isAdmin() || isOwner(resource.data.userId);
+      allow create: if isSignedIn() &&
+        hasUserProfile() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.teamId == userDoc().data.teamId;
+      allow update, delete: if false;
+    }
+
+    // ── Notifications ─────────────────────────────────────────────────────────
+    match /notifications/{notificationId} {
+      allow read: if isAdmin() ||
+        resource.data.recipientId == request.auth.uid ||
+        (hasUserProfile() && resource.data.recipientId == 'ALL' && isSameTeam(resource.data.teamId));
+
+      allow create: if isAdmin() || (
+        isSignedIn() &&
+        hasUserProfile() &&
+        request.resource.data.teamId == userDoc().data.teamId &&
+        request.resource.data.recipientId == request.auth.uid &&
+        request.resource.data.type == 'OVERDUE'
+      );
+
+      allow update: if isAdmin() || (
+        resource.data.recipientId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead'])
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // ── Attachment metadata ───────────────────────────────────────────────────
+    match /attachments/{attachmentId} {
+      allow read: if isAdmin() || (
+        hasUserProfile() && (
+          resource.data.uploadedBy == request.auth.uid ||
+          isSameTeam(userDoc().data.teamId)
+        )
+      );
+
+      allow create: if isSignedIn() &&
+        hasUserProfile() &&
+        request.resource.data.uploadedBy == request.auth.uid &&
+        request.resource.data.fileSize <= 10 * 1024 * 1024;
+
+      allow update: if false;
+      allow delete: if isAdmin() || isOwner(resource.data.uploadedBy);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

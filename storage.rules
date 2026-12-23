@@ -1,0 +1,40 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.role == 'ADMIN';
+    }
+
+    function isValidSize() {
+      return request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024; // 10 MB
+    }
+
+    function isValidContentType() {
+      return request.resource.contentType.matches('image/.*') ||
+        request.resource.contentType == 'application/pdf' ||
+        request.resource.contentType == 'text/plain' ||
+        request.resource.contentType == 'application/json' ||
+        request.resource.contentType == 'application/zip' ||
+        request.resource.contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+        request.resource.contentType == 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    }
+
+    // Task attachments: teams/{teamId}/tasks/{taskId}/{fileName}
+    match /teams/{teamId}/tasks/{taskId}/{fileName} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidSize() && isValidContentType();
+      allow delete: if isAdmin() || (isSignedIn() && resource.metadata.uploadedBy == request.auth.uid);
+      allow update: if false;
+    }
+
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
