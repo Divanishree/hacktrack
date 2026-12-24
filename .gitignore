@@ -10,6 +10,7 @@ functions/lib/
 
 # Environment & secrets (NEVER commit real credentials)
 .env
+functions/.env
 .env.local
 .env.*.local
 .env.production
