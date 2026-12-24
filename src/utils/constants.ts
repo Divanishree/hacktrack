@@ -86,6 +86,17 @@ export const ALLOWED_REFLECTION_EXTENSIONS = [
 
 export const MAX_ATTACHMENT_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
+// Permanent Shared Meeting Room (ONE fixed URL reused across all meetings)
+export const MEETING_TIMEZONE = 'Asia/Kolkata';
+export const JITSI_DOMAIN = import.meta.env.VITE_JITSI_DOMAIN || 'meet.jit.si';
+export const JITSI_APP_ID = import.meta.env.VITE_JAAS_APP_ID || '';
+export const PERMANENT_MEETING_ROOM_ID =
+  import.meta.env.VITE_MEETING_ROOM_ID || 'hacktrack-iitm-permanent-room';
+export const PERMANENT_MEETING_URL = JITSI_APP_ID
+  ? `https://${JITSI_DOMAIN}/${JITSI_APP_ID}/${PERMANENT_MEETING_ROOM_ID}`
+  : `https://${JITSI_DOMAIN}/${PERMANENT_MEETING_ROOM_ID}`;
+export const ABSENT_GRACE_MINUTES = 5;
+
 export function normalizeUsername(raw: string): string {
   return raw.trim().toLowerCase();
 }

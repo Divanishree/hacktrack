@@ -484,3 +484,16 @@ export const getCloudinaryUploadSignature = onCall({ region: REGION }, async (re
 
   return { cloudName, apiKey, signature, timestamp, folder, publicId, resourceType };
 });
+
+// Export Email Verification + EmailJS + Meeting Management Cloud Functions
+export {
+  requestEmailVerificationOtp,
+  verifyEmailOtp,
+  createMeeting,
+  updateMeeting,
+  startMeeting,
+  endMeetingForEveryone,
+  recordMeetingAttendance,
+  checkScheduledMeetingReminders,
+  getJitsiMeetingToken,
+} from './meetingFunctions';

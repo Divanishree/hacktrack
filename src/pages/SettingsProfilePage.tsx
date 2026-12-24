@@ -3,6 +3,7 @@ import { CheckCircle2, Database, ShieldCheck, WifiOff } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatDateTime } from '../utils/dateUtils';
 import { RoleBadge, UserAvatar } from '../components/Badges';
+import { EmailVerificationCard } from '../components/EmailVerificationCard';
 
 export const SettingsProfilePage: React.FC = () => {
   const { currentUser, isFirebaseConnected, tasks, reflections } = useApp();
@@ -114,6 +115,9 @@ export const SettingsProfilePage: React.FC = () => {
             </ul>
           </div>
         </div>
+
+        {/* Email Address Registration & OTP Verification */}
+        <EmailVerificationCard />
       </div>
     </div>
   );

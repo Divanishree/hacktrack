@@ -81,14 +81,18 @@ service cloud.firestore {
             authEmail() == (request.resource.data.normalizedUsername + '@hacktrack.internal'))
         );
 
-      // Users can update only safe fields — NEVER role, uid, username, teamId, or isActive
+      // Users can update only safe fields — NEVER role, uid, username, teamId, isActive,
+      // email, emailVerified, or emailVerifiedAt (email verification is strictly backend-only!).
       allow update: if isAdmin() || (
         isOwner(userId) &&
         request.resource.data.role == resource.data.role &&
         request.resource.data.uid == resource.data.uid &&
         request.resource.data.username == resource.data.username &&
         request.resource.data.teamId == resource.data.teamId &&
-        request.resource.data.isActive == resource.data.isActive
+        request.resource.data.isActive == resource.data.isActive &&
+        request.resource.data.get('email', null) == resource.data.get('email', null) &&
+        request.resource.data.get('emailVerified', false) == resource.data.get('emailVerified', false) &&
+        request.resource.data.get('emailVerifiedAt', null) == resource.data.get('emailVerifiedAt', null)
       );
 
       allow delete: if false;
@@ -270,6 +274,48 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if isAdmin() || isOwner(resource.data.uploadedBy);
+    }
+
+    // ── Shared Meeting Room Config (read by all team members; updated by backend/admin) ──
+    match /config/{docId} {
+      allow read: if isSignedIn() && hasUserProfile();
+      allow write: if isAdmin();
+    }
+
+    // ── Meetings (equal permissions for all 4 authenticated team members) ─────
+    match /meetings/{meetingId} {
+      allow read: if isSignedIn() && hasUserProfile() && isSameTeam(resource.data.teamId);
+
+      // Creating/scheduling/updating/starting/ending should go via Cloud Functions;
+      // client rules enforce authenticated same-team membership & field validity as defense-in-depth.
+      allow create, update: if isSignedIn() &&
+        hasUserProfile() &&
+        request.resource.data.teamId == userDoc().data.teamId &&
+        request.resource.data.status in ['Scheduled', 'Live', 'Ended', 'Cancelled'];
+
+      allow delete: if false; // Preserve meeting history (use status: 'Cancelled' instead)
+    }
+
+    // ── Meeting Attendance (actual Jitsi participant events) ──────────────────
+    match /meetingAttendance/{recordId} {
+      allow read: if isSignedIn() && hasUserProfile();
+      allow create, update: if isSignedIn() &&
+        hasUserProfile() && (
+          isAdmin() ||
+          request.resource.data.uid == request.auth.uid
+        );
+      allow delete: if false;
+    }
+
+    // ── Email Verification OTP Records (STRICTLY BACKEND ONLY — NEVER client readable/writable) ──
+    match /emailVerification/{verificationId} {
+      allow read, write: if false;
+    }
+
+    // ── Email Notification Delivery Logs (read-only for authenticated team; backend writes) ──
+    match /emailNotifications/{notificationId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.recipientUid == request.auth.uid);
+      allow write: if false;
     }
 
     match /{document=**} {

@@ -16,6 +16,14 @@ import { ProgressRing } from '../components/ProgressRing';
 import { StatCard } from '../components/StatCard';
 import { TaskCard } from '../components/TaskCard';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { HomepageMeetingCard } from '../components/HomepageMeetingCard';
+import { JitsiRoomModal } from '../components/JitsiRoomModal';
+import {
+  callEndMeetingForEveryone,
+  callStartMeeting,
+  subscribeMeetings,
+} from '../services/meetingService';
+import { useToast } from '../context/ToastContext';
 import {
   formatShortDate,
   getGreeting,
@@ -26,7 +34,7 @@ import {
   safeParseDate,
 } from '../utils/dateUtils';
 import { generateHacktrackReportPDF } from '../services/pdfService';
-import { TaskItem } from '../types';
+import { MeetingRecord, TaskItem } from '../types';
 import { staggerContainer, staggerItem } from '../animations/variants';
 
 interface MemberDashboardPageProps {
@@ -52,7 +60,16 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({
     logReportExport,
   } = useApp();
 
+  const { showToast } = useToast();
   const [pendingDelete, setPendingDelete] = useState<TaskItem | null>(null);
+  const [meetings, setMeetings] = useState<MeetingRecord[]>([]);
+  const [joinedMeeting, setJoinedMeeting] = useState<MeetingRecord | null>(null);
+  const [confirmEndMeeting, setConfirmEndMeeting] = useState<MeetingRecord | null>(null);
+
+  React.useEffect(() => {
+    if (!currentUser) return;
+    return subscribeMeetings(currentUser.teamId, setMeetings);
+  }, [currentUser]);
 
   const myTasks = useMemo(
     () => tasks.filter((t) => t.assignedTo === currentUser?.uid),
@@ -171,6 +188,23 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({
             </div>
           </div>
         </div>
+      </motion.section>
+
+      {/* Live Homepage Meeting Status */}
+      <motion.section variants={staggerItem}>
+        <HomepageMeetingCard
+          meetings={meetings}
+          onNavigateMeetings={() => onNavigate('meetings')}
+          onJoinMeeting={(m) => setJoinedMeeting(m)}
+          onStartMeeting={async (m) => {
+            try {
+              await callStartMeeting(m.meetingId);
+              setJoinedMeeting({ ...m, status: 'Live' });
+            } catch (err) {
+              showToast('Cannot start meeting', 'error', (err as Error).message);
+            }
+          }}
+        />
       </motion.section>
 
       {/* KPI Row */}
@@ -297,6 +331,32 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({
         onConfirm={() => {
           if (pendingDelete) deleteTask(pendingDelete);
           setPendingDelete(null);
+        }}
+      />
+      <JitsiRoomModal
+        meeting={joinedMeeting}
+        currentUser={currentUser}
+        onClose={() => setJoinedMeeting(null)}
+        onRequestEndForEveryone={(m) => setConfirmEndMeeting(m)}
+      />
+
+      <ConfirmModal
+        open={!!confirmEndMeeting}
+        title="End Meeting for Everyone?"
+        description={`End "${confirmEndMeeting?.title}" globally and finalize attendance for all 4 members?`}
+        confirmLabel="End for Everyone"
+        onCancel={() => setConfirmEndMeeting(null)}
+        onConfirm={async () => {
+          if (!confirmEndMeeting) return;
+          try {
+            await callEndMeetingForEveryone(confirmEndMeeting.meetingId);
+            setJoinedMeeting(null);
+            showToast('Meeting ended for everyone', 'info');
+          } catch (err) {
+            showToast('End meeting failed', 'error', (err as Error).message);
+          } finally {
+            setConfirmEndMeeting(null);
+          }
         }}
       />
     </motion.div>

@@ -11,6 +11,7 @@ import { TasksPage } from './pages/TasksPage';
 import { ReflectionsPage } from './pages/ReflectionsPage';
 import { ActivityHistoryPage } from './pages/ActivityHistoryPage';
 import { TeamMembersPage } from './pages/TeamMembersPage';
+import { MeetingsPage } from './pages/MeetingsPage';
 import { SettingsProfilePage } from './pages/SettingsProfilePage';
 import { TaskModal } from './components/TaskModal';
 import { BrandLogo } from './components/BrandLogo';
@@ -89,6 +90,8 @@ const WorkspaceRouter: React.FC = () => {
         return <TasksPage mode="overdue" onOpenCreateTask={() => openCreateTask()} onEditTask={openEditTask} />;
       case 'reflection':
         return <ReflectionsPage />;
+      case 'meetings':
+        return <MeetingsPage />;
       case 'activity':
         return isAdmin ? (
           <ActivityHistoryPage />

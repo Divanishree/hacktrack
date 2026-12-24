@@ -13,6 +13,7 @@ import {
   Settings,
   UserCircle2,
   Users,
+  Video,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -85,6 +86,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     { id: 'team-members', label: 'Team Members', icon: Users },
     { id: 'tasks', label: 'All Tasks', icon: ListTodo },
     { id: 'create-task', label: 'Create Task', icon: PlusCircle },
+    { id: 'meetings', label: 'Meetings', icon: Video },
     {
       id: 'overdue',
       label: 'Overdue Tasks',
@@ -107,6 +109,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     { id: 'dashboard', label: 'My Dashboard', icon: LayoutDashboard },
     { id: 'todo', label: 'My Tasks', icon: ListTodo },
     { id: 'create-task', label: 'Create Task', icon: PlusCircle },
+    { id: 'meetings', label: 'Meetings', icon: Video },
     {
       id: 'overdue',
       label: 'Overdue Tasks',

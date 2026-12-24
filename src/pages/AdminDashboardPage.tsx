@@ -15,6 +15,15 @@ import { useApp } from '../context/AppContext';
 import { StatCard } from '../components/StatCard';
 import { RoleBadge, UserAvatar } from '../components/Badges';
 import { MemberDetailModal } from '../components/MemberDetailModal';
+import { HomepageMeetingCard } from '../components/HomepageMeetingCard';
+import { JitsiRoomModal } from '../components/JitsiRoomModal';
+import { ConfirmModal } from '../components/ConfirmModal';
+import {
+  callEndMeetingForEveryone,
+  callStartMeeting,
+  subscribeMeetings,
+} from '../services/meetingService';
+import { useToast } from '../context/ToastContext';
 import {
   computeMemberStats,
   formatDateTime,
@@ -22,7 +31,7 @@ import {
   isTaskOverdue,
 } from '../utils/dateUtils';
 import { generateHacktrackReportPDF } from '../services/pdfService';
-import { MemberStats, TaskItem } from '../types';
+import { MeetingRecord, MemberStats, TaskItem } from '../types';
 import { staggerContainer, staggerItem } from '../animations/variants';
 
 interface AdminDashboardPageProps {
@@ -45,7 +54,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     logReportExport,
   } = useApp();
 
+  const { showToast } = useToast();
   const [selectedMember, setSelectedMember] = useState<MemberStats | null>(null);
+  const [meetings, setMeetings] = useState<MeetingRecord[]>([]);
+  const [joinedMeeting, setJoinedMeeting] = useState<MeetingRecord | null>(null);
+  const [confirmEndMeeting, setConfirmEndMeeting] = useState<MeetingRecord | null>(null);
+
+  React.useEffect(() => {
+    if (!currentUser) return;
+    return subscribeMeetings(currentUser.teamId, setMeetings);
+  }, [currentUser]);
 
   const memberStats = useMemo(
     () => computeMemberStats(users, tasks, reflections, attachments),
@@ -97,6 +115,23 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             </button>
           </div>
         </div>
+      </motion.section>
+
+      {/* Live Homepage Meeting Status */}
+      <motion.section variants={staggerItem}>
+        <HomepageMeetingCard
+          meetings={meetings}
+          onNavigateMeetings={() => onNavigate('meetings')}
+          onJoinMeeting={(m) => setJoinedMeeting(m)}
+          onStartMeeting={async (m) => {
+            try {
+              await callStartMeeting(m.meetingId);
+              setJoinedMeeting({ ...m, status: 'Live' });
+            } catch (err) {
+              showToast('Cannot start meeting', 'error', (err as Error).message);
+            }
+          }}
+        />
       </motion.section>
 
       {/* Essential Admin Overview Statistics */}
@@ -349,6 +384,34 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             generatedBy: currentUser,
           });
           logReportExport(`${selectedMember.user.displayName} Report`);
+        }}
+      />
+      {currentUser && (
+        <JitsiRoomModal
+          meeting={joinedMeeting}
+          currentUser={currentUser}
+          onClose={() => setJoinedMeeting(null)}
+          onRequestEndForEveryone={(m) => setConfirmEndMeeting(m)}
+        />
+      )}
+
+      <ConfirmModal
+        open={!!confirmEndMeeting}
+        title="End Meeting for Everyone?"
+        description={`End "${confirmEndMeeting?.title}" globally and finalize attendance for all 4 members?`}
+        confirmLabel="End for Everyone"
+        onCancel={() => setConfirmEndMeeting(null)}
+        onConfirm={async () => {
+          if (!confirmEndMeeting) return;
+          try {
+            await callEndMeetingForEveryone(confirmEndMeeting.meetingId);
+            setJoinedMeeting(null);
+            showToast('Meeting ended for everyone', 'info');
+          } catch (err) {
+            showToast('End meeting failed', 'error', (err as Error).message);
+          } finally {
+            setConfirmEndMeeting(null);
+          }
         }}
       />
     </motion.div>

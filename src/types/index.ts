@@ -33,10 +33,13 @@ export interface UserProfile {
   role: UserRole;
   teamId: string;
   title?: string;
-  email?: string;
+  email?: string | null;
+  emailVerified?: boolean;
+  emailVerifiedAt?: string | null;
   avatarColor?: string;
   initials?: string;
   createdAt: string; // ISO string
+  updatedAt?: string;
   isActive: boolean;
   lastLoginAt: string | null;
   lastActiveAt: string | null;
@@ -144,6 +147,7 @@ export type ActivityAction =
   | 'LOGIN'
   | 'LOGOUT'
   | 'ACCOUNT_CREATED'
+  | 'EMAIL_VERIFIED'
   | 'TASK_CREATED'
   | 'TASK_ASSIGNED'
   | 'TASK_UPDATED'
@@ -155,10 +159,85 @@ export type ActivityAction =
   | 'REFLECTION_VERIFIED'
   | 'REFLECTION_CHANGES_REQUESTED'
   | 'REFLECTION_COMMENTED'
+  | 'MEETING_CREATED'
+  | 'MEETING_UPDATED'
+  | 'MEETING_CANCELLED'
+  | 'MEETING_STARTED'
+  | 'MEETING_ENDED'
   | 'FILE_UPLOADED'
   | 'MEMBER_UPDATED'
   | 'ANNOUNCEMENT_SENT'
   | 'REPORT_EXPORTED';
+
+export type MeetingStatus = 'Scheduled' | 'Live' | 'Ended' | 'Cancelled';
+
+export type AttendanceStatus = 'Not Joined' | 'Joined' | 'Left' | 'Attended' | 'Absent';
+
+export interface MeetingRecord {
+  meetingId: string;
+  teamId: string;
+  title: string;
+  description: string;
+  scheduledDate: string; // YYYY-MM-DD (Asia/Kolkata)
+  scheduledTime: string; // HH:mm (24h, Asia/Kolkata)
+  scheduledStartIso: string; // UTC ISO computed from Asia/Kolkata
+  scheduledEndIso: string; // UTC ISO
+  duration: number; // minutes
+  roomId: string;
+  permanentMeetingUrl: string;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  endedBy?: string | null;
+  endedByName?: string | null;
+  status: MeetingStatus;
+  reminder10mSent?: boolean;
+  absentReminderSent?: boolean;
+  activeParticipantUids?: string[];
+  joinedParticipantUids?: string[];
+}
+
+export interface MeetingAttendanceRecord {
+  recordId: string;
+  meetingId: string;
+  uid: string;
+  username: string;
+  displayName: string;
+  participantIdentity: string;
+  joinedAt: string | null;
+  leftAt: string | null;
+  totalDuration: number; // seconds
+  attendanceStatus: AttendanceStatus;
+  updatedAt: string;
+}
+
+export type EmailNotificationType =
+  | 'EMAIL_VERIFICATION_OTP'
+  | 'MEETING_CREATED'
+  | 'MEETING_SCHEDULED'
+  | 'MEETING_RESCHEDULED'
+  | 'MEETING_CANCELLED'
+  | 'MEETING_STARTING_SOON'
+  | 'MEETING_STARTED'
+  | 'ABSENT_REMINDER'
+  | 'MEETING_ENDED';
+
+export interface EmailNotificationRecord {
+  notificationId: string;
+  meetingId?: string | null;
+  recipientUid: string;
+  recipientEmail: string;
+  recipientName?: string;
+  notificationType: EmailNotificationType;
+  subject: string;
+  deliveryStatus: 'SENT' | 'FAILED' | 'SKIPPED_UNVERIFIED' | 'NOT_CONFIGURED';
+  sentAt: string;
+  errorMessage?: string | null;
+  attempts?: number;
+}
 
 export interface ActivityLog {
   activityId: string;
