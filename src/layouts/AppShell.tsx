@@ -3,12 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
   AlertTriangle,
-  BarChart3,
-  Bell,
   BookOpen,
-  Calendar,
-  CheckSquare,
-  FileDown,
   LayoutDashboard,
   ListTodo,
   LogOut,
@@ -16,7 +11,6 @@ import {
   PlusCircle,
   RefreshCw,
   Settings,
-  Trophy,
   UserCircle2,
   Users,
   WifiOff,
@@ -54,7 +48,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const {
     currentUser,
     tasks,
-    unreadNotificationsCount,
+    reflections,
     isPreviewMode,
     isFirebaseConnected,
     overdueAlertDismissed,
@@ -81,10 +75,14 @@ export const AppShell: React.FC<AppShellProps> = ({
     (t) => t.assignedTo === currentUser.uid && isTaskOverdue(t)
   ).length;
 
+  const pendingReflectionsCount = reflections.filter((r) => r.status === 'Pending Review').length;
+  const memberChangesRequestedCount = reflections.filter(
+    (r) => r.userId === currentUser.uid && r.status === 'Changes Requested'
+  ).length;
+
   const adminNav: NavItemConfig[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'team-overview', label: 'Team Overview', icon: Users },
-    { id: 'team-members', label: 'Team Members', icon: UserCircle2 },
+    { id: 'team-members', label: 'Team Members', icon: Users },
     { id: 'tasks', label: 'All Tasks', icon: ListTodo },
     { id: 'create-task', label: 'Create Task', icon: PlusCircle },
     {
@@ -94,25 +92,21 @@ export const AppShell: React.FC<AppShellProps> = ({
       badge: myOverdueCount || undefined,
       badgeTone: 'rose',
     },
-    { id: 'activity', label: 'Activity History', icon: Activity },
-    { id: 'calendar', label: 'Productivity Calendar', icon: Calendar },
-    { id: 'analytics', label: 'Analytics', icon: BarChart3 },
-    { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
-    { id: 'reports', label: 'Daily Reports', icon: FileDown },
     {
-      id: 'notifications',
-      label: 'Notifications',
-      icon: Bell,
-      badge: unreadNotificationsCount || undefined,
+      id: 'reflection',
+      label: 'Daily Reflections',
+      icon: BookOpen,
+      badge: pendingReflectionsCount || undefined,
       badgeTone: 'sky',
     },
-    { id: 'settings', label: 'Settings', icon: Settings },
+    { id: 'activity', label: 'Activity History', icon: Activity },
+    { id: 'settings', label: 'Account Settings', icon: Settings },
   ];
 
   const memberNav: NavItemConfig[] = [
     { id: 'dashboard', label: 'My Dashboard', icon: LayoutDashboard },
-    { id: 'today-tasks', label: "Today's Tasks", icon: CheckSquare },
-    { id: 'todo', label: 'My To-Do List', icon: ListTodo },
+    { id: 'todo', label: 'My Tasks', icon: ListTodo },
+    { id: 'create-task', label: 'Create Task', icon: PlusCircle },
     {
       id: 'overdue',
       label: 'Overdue Tasks',
@@ -120,19 +114,14 @@ export const AppShell: React.FC<AppShellProps> = ({
       badge: personalOverdueCount || undefined,
       badgeTone: 'rose',
     },
-    { id: 'reflection', label: 'Daily Reflection', icon: BookOpen },
-    { id: 'activity', label: 'Activity History', icon: Activity },
-    { id: 'calendar', label: 'Productivity Calendar', icon: Calendar },
-    { id: 'analytics', label: 'My Progress', icon: BarChart3 },
-    { id: 'leaderboard', label: 'Team Leaderboard', icon: Trophy },
     {
-      id: 'notifications',
-      label: 'Notifications',
-      icon: Bell,
-      badge: unreadNotificationsCount || undefined,
-      badgeTone: 'sky',
+      id: 'reflection',
+      label: 'Daily Reflection',
+      icon: BookOpen,
+      badge: memberChangesRequestedCount || undefined,
+      badgeTone: 'rose',
     },
-    { id: 'profile', label: 'My Profile', icon: UserCircle2 },
+    { id: 'profile', label: 'Profile & Settings', icon: UserCircle2 },
   ];
 
   const navItems = isAdmin ? adminNav : memberNav;
@@ -335,21 +324,8 @@ export const AppShell: React.FC<AppShellProps> = ({
             </button>
 
             <button
-              onClick={() => onNavigate('notifications')}
-              className="relative rounded-xl border border-amber-200/65 bg-white/80 p-2 text-[#3f3354] transition hover:border-sky-400/40 hover:bg-violet-100/75"
-              aria-label="Notifications"
-            >
-              <Bell className="h-4 w-4" />
-              {unreadNotificationsCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-bold text-white shadow">
-                  {unreadNotificationsCount}
-                </span>
-              )}
-            </button>
-
-            <button
               onClick={() => onNavigate(isAdmin ? 'settings' : 'profile')}
-              className="flex items-center gap-2 rounded-xl border border-amber-200/65 bg-white/70 p-1 pr-2.5 transition hover:border-sky-400/40"
+              className="flex items-center gap-2 rounded-xl border border-amber-200/65 bg-white/70 p-1 pr-2.5 transition hover:border-violet-300"
             >
               <UserAvatar user={currentUser} size="xs" />
               <span className="hidden text-xs font-medium text-[#241b35] md:inline">
@@ -402,10 +378,10 @@ export const AppShell: React.FC<AppShellProps> = ({
       <nav className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-around border-t border-violet-200/80 bg-[#fffaf4]/95 px-2 py-2 backdrop-blur-2xl lg:hidden">
         {[
           { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
-          { id: isAdmin ? 'tasks' : 'today-tasks', label: 'Tasks', icon: ListTodo },
+          { id: isAdmin ? 'tasks' : 'todo', label: 'Tasks', icon: ListTodo },
           { id: 'overdue', label: 'Overdue', icon: AlertTriangle, dot: (isAdmin ? myOverdueCount : personalOverdueCount) > 0 },
-          { id: isAdmin ? 'analytics' : 'reflection', label: isAdmin ? 'Stats' : 'Reflect', icon: isAdmin ? BarChart3 : BookOpen },
-          { id: 'calendar', label: 'Calendar', icon: Calendar },
+          { id: 'reflection', label: 'Reflect', icon: BookOpen, dot: (isAdmin ? pendingReflectionsCount : memberChangesRequestedCount) > 0 },
+          { id: isAdmin ? 'team-members' : 'profile', label: isAdmin ? 'Team' : 'Profile', icon: isAdmin ? Users : UserCircle2 },
         ].map((item) => {
           const Icon = item.icon;
           const active = activePage === item.id;

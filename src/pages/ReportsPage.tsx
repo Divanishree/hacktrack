@@ -32,7 +32,7 @@ export const ReportsPage: React.FC = () => {
     );
     const scopedRefl = filterByRange(
       selectedUser ? reflections.filter((r) => r.userId === selectedUser.uid) : reflections,
-      (r) => r.date
+      (r) => r.reflectionDate
     );
     const scopedAct = filterByRange(
       selectedUser ? activities.filter((a) => a.userId === selectedUser.uid) : activities,

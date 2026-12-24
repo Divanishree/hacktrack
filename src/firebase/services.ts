@@ -37,6 +37,10 @@ import {
   ActivityLog,
   AppNotification,
   DailyReflection,
+  ReflectionAttachment,
+  ReflectionComment,
+  ReflectionReviewHistory,
+  ReflectionStatus,
   TaskAttachmentMeta,
   TaskItem,
   UserProfile,
@@ -325,8 +329,137 @@ export function subscribeReflections(
   return onSnapshot(
     q,
     (snap) => {
-      const list = snap.docs.map((d) => ({ ...(d.data() as DailyReflection), reflectionId: d.id }));
-      list.sort((a, b) => b.date.localeCompare(a.date));
+      const list = snap.docs.map((d) => {
+        const data = d.data() as Partial<DailyReflection> & { date?: string; accomplishments?: string };
+        // Normalize legacy records gracefully if any exist from earlier schema
+        return {
+          ...(data as DailyReflection),
+          reflectionId: d.id,
+          reflectionDate: data.reflectionDate || data.date || '',
+          title: data.title || 'Daily Reflection',
+          description: data.description || data.accomplishments || '',
+          status: (data.status as ReflectionStatus) || 'Pending Review',
+          attachmentIds: Array.isArray(data.attachmentIds) ? data.attachmentIds : [],
+          submittedAt: data.submittedAt || data.createdAt || new Date().toISOString(),
+          updatedAt: data.updatedAt || data.createdAt || new Date().toISOString(),
+          verifiedBy: data.verifiedBy ?? null,
+          verifiedByName: data.verifiedByName ?? null,
+          verifiedAt: data.verifiedAt ?? null,
+        } as DailyReflection;
+      });
+      list.sort((a, b) => (b.reflectionDate || '').localeCompare(a.reflectionDate || '') || b.submittedAt.localeCompare(a.submittedAt));
+      callback(list);
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeReflectionAttachments(
+  user: UserProfile,
+  callback: (items: ReflectionAttachment[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const { db: fbDb } = requireFirebase();
+  const q =
+    user.role === 'ADMIN'
+      ? query(collection(fbDb, 'reflectionAttachments'), limit(300))
+      : query(collection(fbDb, 'reflectionAttachments'), where('userId', '==', user.uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({
+        ...(d.data() as ReflectionAttachment),
+        attachmentId: d.id,
+      }));
+      list.sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+      callback(list);
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeReflectionCommentsForId(
+  reflectionId: string,
+  callback: (items: ReflectionComment[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const { db: fbDb } = requireFirebase();
+  const q = query(
+    collection(fbDb, 'reflectionComments'),
+    where('reflectionId', '==', reflectionId)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({
+        ...(d.data() as ReflectionComment),
+        commentId: d.id,
+      }));
+      list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      callback(list);
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeReflectionHistoryForId(
+  reflectionId: string,
+  callback: (items: ReflectionReviewHistory[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const { db: fbDb } = requireFirebase();
+  const q = query(
+    collection(fbDb, 'reflectionReviewHistory'),
+    where('reflectionId', '==', reflectionId)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({
+        ...(d.data() as ReflectionReviewHistory),
+        historyId: d.id,
+      }));
+      list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      callback(list);
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeAllReflectionCommentsAdmin(
+  callback: (items: ReflectionComment[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const { db: fbDb } = requireFirebase();
+  const q = query(collection(fbDb, 'reflectionComments'), limit(500));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({
+        ...(d.data() as ReflectionComment),
+        commentId: d.id,
+      }));
+      list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      callback(list);
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeAllReflectionHistoryAdmin(
+  callback: (items: ReflectionReviewHistory[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const { db: fbDb } = requireFirebase();
+  const q = query(collection(fbDb, 'reflectionReviewHistory'), limit(500));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({
+        ...(d.data() as ReflectionReviewHistory),
+        historyId: d.id,
+      }));
+      list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       callback(list);
     },
     (err) => onError?.(err)
@@ -464,27 +597,217 @@ export async function deleteTaskFirebase(
   );
 }
 
-export async function saveReflectionFirebase(
-  reflection: Omit<DailyReflection, 'reflectionId' | 'createdAt'>,
+export async function createOrUpdateReflectionFirebase(
+  input: {
+    reflectionId: string;
+    reflectionDate: string;
+    title: string;
+    description: string;
+    attachmentIds: string[];
+    isEdit?: boolean;
+    previousStatus?: ReflectionStatus | null;
+  },
   actor: UserProfile
 ): Promise<void> {
   const { db: fbDb } = requireFirebase();
   const nowIso = new Date().toISOString();
-  const id = `${actor.uid}_${reflection.date}`;
-  await setDoc(
-    doc(fbDb, 'dailyReflections', id),
-    {
-      ...reflection,
-      reflectionId: id,
+  const ref = doc(fbDb, 'dailyReflections', input.reflectionId);
+
+  if (input.isEdit) {
+    await updateDoc(ref, {
+      reflectionDate: input.reflectionDate,
+      title: input.title.trim(),
+      description: input.description.trim(),
+      attachmentIds: input.attachmentIds,
+      status: 'Pending Review', // Members always reset to Pending Review (never Verified)
+      updatedAt: nowIso,
+      submittedAt: nowIso,
+    });
+
+    if (input.previousStatus === 'Changes Requested') {
+      await addDoc(collection(fbDb, 'reflectionReviewHistory'), {
+        reflectionId: input.reflectionId,
+        reviewerUid: actor.uid,
+        reviewerName: actor.displayName,
+        previousStatus: input.previousStatus,
+        newStatus: 'Pending Review',
+        comment: 'Member edited and resubmitted reflection for review.',
+        createdAt: nowIso,
+        resubmittedAt: nowIso,
+      });
+    }
+
+    await logActivityFirebase(
+      actor,
+      'REFLECTION_UPDATED',
+      `${actor.displayName} updated & resubmitted reflection "${input.title.trim()}" (${input.reflectionDate}).`
+    );
+  } else {
+    const payload: DailyReflection = {
+      reflectionId: input.reflectionId,
+      userId: actor.uid,
+      username: actor.username,
+      displayName: actor.displayName,
+      teamId: actor.teamId || TEAM_ID,
+      reflectionDate: input.reflectionDate,
+      title: input.title.trim(),
+      description: input.description.trim(),
+      status: 'Pending Review',
+      attachmentIds: input.attachmentIds,
       createdAt: nowIso,
       updatedAt: nowIso,
-    },
-    { merge: true }
-  );
+      submittedAt: nowIso,
+      verifiedBy: null,
+      verifiedByName: null,
+      verifiedAt: null,
+    };
+    await setDoc(ref, payload);
+
+    await addDoc(collection(fbDb, 'reflectionReviewHistory'), {
+      reflectionId: input.reflectionId,
+      reviewerUid: actor.uid,
+      reviewerName: actor.displayName,
+      previousStatus: null,
+      newStatus: 'Pending Review',
+      comment: 'Initial submission.',
+      createdAt: nowIso,
+      resubmittedAt: null,
+    });
+
+    await logActivityFirebase(
+      actor,
+      'REFLECTION_SUBMITTED',
+      `${actor.displayName} submitted daily reflection "${input.title.trim()}" for ${input.reflectionDate}.`
+    );
+  }
+}
+
+export async function saveReflectionAttachmentMetaFirebase(
+  meta: Omit<ReflectionAttachment, 'attachmentId'>
+): Promise<ReflectionAttachment> {
+  const { db: fbDb } = requireFirebase();
+  const docRef = await addDoc(collection(fbDb, 'reflectionAttachments'), meta);
+  return { ...meta, attachmentId: docRef.id };
+}
+
+export async function deleteReflectionAttachmentMetaFirebase(
+  attachmentId: string
+): Promise<void> {
+  const { db: fbDb } = requireFirebase();
+  await deleteDoc(doc(fbDb, 'reflectionAttachments', attachmentId));
+}
+
+export async function verifyReflectionFirebase(
+  reflection: DailyReflection,
+  adminUser: UserProfile,
+  optionalComment?: string
+): Promise<void> {
+  const { db: fbDb } = requireFirebase();
+  const nowIso = new Date().toISOString();
+
+  await updateDoc(doc(fbDb, 'dailyReflections', reflection.reflectionId), {
+    status: 'Verified',
+    verifiedBy: adminUser.uid,
+    verifiedByName: adminUser.displayName,
+    verifiedAt: nowIso,
+    updatedAt: nowIso,
+  });
+
+  if (optionalComment?.trim()) {
+    await addDoc(collection(fbDb, 'reflectionComments'), {
+      reflectionId: reflection.reflectionId,
+      authorUid: adminUser.uid,
+      authorName: adminUser.displayName,
+      authorRole: 'ADMIN',
+      commentText: optionalComment.trim(),
+      createdAt: nowIso,
+    });
+  }
+
+  await addDoc(collection(fbDb, 'reflectionReviewHistory'), {
+    reflectionId: reflection.reflectionId,
+    reviewerUid: adminUser.uid,
+    reviewerName: adminUser.displayName,
+    previousStatus: reflection.status,
+    newStatus: 'Verified',
+    comment: optionalComment?.trim() || 'Reflection verified.',
+    createdAt: nowIso,
+  });
+
   await logActivityFirebase(
-    actor,
-    'REFLECTION_SUBMITTED',
-    `${actor.displayName} submitted daily reflection for ${reflection.date} (${reflection.rating}/5).`
+    adminUser,
+    'REFLECTION_VERIFIED',
+    `${adminUser.displayName} verified ${reflection.displayName}'s reflection "${reflection.title}".`
+  );
+}
+
+export async function requestReflectionChangesFirebase(
+  reflection: DailyReflection,
+  adminUser: UserProfile,
+  comment: string
+): Promise<void> {
+  const { db: fbDb } = requireFirebase();
+  const nowIso = new Date().toISOString();
+
+  await updateDoc(doc(fbDb, 'dailyReflections', reflection.reflectionId), {
+    status: 'Changes Requested',
+    verifiedBy: null,
+    verifiedByName: null,
+    verifiedAt: null,
+    updatedAt: nowIso,
+  });
+
+  await addDoc(collection(fbDb, 'reflectionComments'), {
+    reflectionId: reflection.reflectionId,
+    authorUid: adminUser.uid,
+    authorName: adminUser.displayName,
+    authorRole: 'ADMIN',
+    commentText: comment.trim(),
+    createdAt: nowIso,
+  });
+
+  await addDoc(collection(fbDb, 'reflectionReviewHistory'), {
+    reflectionId: reflection.reflectionId,
+    reviewerUid: adminUser.uid,
+    reviewerName: adminUser.displayName,
+    previousStatus: reflection.status,
+    newStatus: 'Changes Requested',
+    comment: comment.trim(),
+    createdAt: nowIso,
+  });
+
+  await logActivityFirebase(
+    adminUser,
+    'REFLECTION_CHANGES_REQUESTED',
+    `${adminUser.displayName} requested changes on ${reflection.displayName}'s reflection "${reflection.title}".`
+  );
+}
+
+export async function addReflectionCommentFirebase(
+  reflection: DailyReflection,
+  adminUser: UserProfile,
+  commentText: string
+): Promise<void> {
+  const { db: fbDb } = requireFirebase();
+  const nowIso = new Date().toISOString();
+
+  await addDoc(collection(fbDb, 'reflectionComments'), {
+    reflectionId: reflection.reflectionId,
+    authorUid: adminUser.uid,
+    authorName: adminUser.displayName,
+    authorRole: 'ADMIN',
+    commentText: commentText.trim(),
+    createdAt: nowIso,
+  });
+
+  await updateDoc(doc(fbDb, 'dailyReflections', reflection.reflectionId), {
+    updatedAt: nowIso,
+  });
+
+  await logActivityFirebase(
+    adminUser,
+    'REFLECTION_COMMENTED',
+    `${adminUser.displayName} commented on ${reflection.displayName}'s reflection "${reflection.title}".`
   );
 }
 

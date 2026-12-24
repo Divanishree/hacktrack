@@ -10,12 +10,7 @@ import { MemberDashboardPage } from './pages/MemberDashboardPage';
 import { TasksPage } from './pages/TasksPage';
 import { ReflectionsPage } from './pages/ReflectionsPage';
 import { ActivityHistoryPage } from './pages/ActivityHistoryPage';
-import { CalendarPage } from './pages/CalendarPage';
-import { AnalyticsPage } from './pages/AnalyticsPage';
-import { LeaderboardPage } from './pages/LeaderboardPage';
 import { TeamMembersPage } from './pages/TeamMembersPage';
-import { ReportsPage } from './pages/ReportsPage';
-import { NotificationsPage } from './pages/NotificationsPage';
 import { SettingsProfilePage } from './pages/SettingsProfilePage';
 import { TaskModal } from './components/TaskModal';
 import { BrandLogo } from './components/BrandLogo';
@@ -75,7 +70,15 @@ const WorkspaceRouter: React.FC = () => {
         );
       case 'team-overview':
       case 'team-members':
-        return isAdmin ? <TeamMembersPage /> : <MemberDashboardPage onNavigate={setActivePage} onOpenCreateTask={() => openCreateTask()} onEditTask={openEditTask} />;
+        return isAdmin ? (
+          <TeamMembersPage />
+        ) : (
+          <MemberDashboardPage
+            onNavigate={setActivePage}
+            onOpenCreateTask={() => openCreateTask()}
+            onEditTask={openEditTask}
+          />
+        );
       case 'tasks':
         return <TasksPage mode={isAdmin ? 'all' : 'todo'} onOpenCreateTask={() => openCreateTask()} onEditTask={openEditTask} />;
       case 'today-tasks':
@@ -87,22 +90,15 @@ const WorkspaceRouter: React.FC = () => {
       case 'reflection':
         return <ReflectionsPage />;
       case 'activity':
-        return <ActivityHistoryPage />;
-      case 'calendar':
-        return (
-          <CalendarPage
+        return isAdmin ? (
+          <ActivityHistoryPage />
+        ) : (
+          <MemberDashboardPage
+            onNavigate={setActivePage}
+            onOpenCreateTask={() => openCreateTask()}
             onEditTask={openEditTask}
-            onCreateTaskForDate={(dateStr) => openCreateTask(dateStr)}
           />
         );
-      case 'analytics':
-        return <AnalyticsPage />;
-      case 'leaderboard':
-        return <LeaderboardPage />;
-      case 'reports':
-        return <ReportsPage />;
-      case 'notifications':
-        return <NotificationsPage />;
       case 'settings':
       case 'profile':
         return <SettingsProfilePage />;

@@ -14,6 +14,10 @@ import {
   ActivityLog,
   AppNotification,
   DailyReflection,
+  ReflectionAttachment,
+  ReflectionComment,
+  ReflectionReviewHistory,
+  ReflectionStatus,
   TaskAttachmentMeta,
   TaskCategory,
   TaskItem,
@@ -23,34 +27,46 @@ import {
 } from '../types';
 import { auth, db, isFirebaseConfigured } from '../firebase/config';
 import {
+  addReflectionCommentFirebase,
   adminBroadcastAnnouncement,
   adminCreateTeamMember,
   claimPredefinedAccount,
+  createOrUpdateReflectionFirebase,
   createTaskFirebase,
   deleteAttachmentFirebase,
+  deleteReflectionAttachmentMetaFirebase,
   deleteTaskFirebase,
   loginWithUsername,
   logoutFirebase,
   markNotificationReadFirebase,
+  requestReflectionChangesFirebase,
   requestUsernamePasswordReset,
-  saveReflectionFirebase,
+  saveReflectionAttachmentMetaFirebase,
   subscribeActivities,
+  subscribeAllReflectionCommentsAdmin,
+  subscribeAllReflectionHistoryAdmin,
   subscribeAttachments,
   subscribeNotifications,
+  subscribeReflectionAttachments,
   subscribeReflections,
   subscribeTasks,
   subscribeTeamUsers,
   updateTaskFirebase,
   uploadTaskAttachmentFirebase,
+  verifyReflectionFirebase,
 } from '../firebase/services';
 import {
   PREVIEW_ACTIVITIES,
   PREVIEW_ATTACHMENTS,
   PREVIEW_NOTIFICATIONS,
   PREVIEW_REFLECTIONS,
+  PREVIEW_REFLECTION_ATTACHMENTS,
+  PREVIEW_REFLECTION_COMMENTS,
+  PREVIEW_REFLECTION_HISTORY,
   PREVIEW_TASKS,
   PREVIEW_USERS,
 } from '../data/previewSeed';
+import { uploadReflectionFileToCloudinary } from '../services/cloudinaryService';
 import { ALLOWED_ATTACHMENT_TYPES, MAX_ATTACHMENT_SIZE_BYTES, TEAM_ID } from '../utils/constants';
 import { isTaskOverdue, todayKey } from '../utils/dateUtils';
 import { useToast } from './ToastContext';
@@ -78,6 +94,9 @@ interface AppContextValue {
   users: UserProfile[];
   tasks: TaskItem[];
   reflections: DailyReflection[];
+  reflectionAttachments: ReflectionAttachment[];
+  reflectionComments: ReflectionComment[];
+  reflectionHistory: ReflectionReviewHistory[];
   activities: ActivityLog[];
   notifications: AppNotification[];
   attachments: TaskAttachmentMeta[];
@@ -102,8 +121,25 @@ interface AppContextValue {
   toggleTaskCompleted: (task: TaskItem) => Promise<void>;
   deleteTask: (task: TaskItem) => Promise<void>;
 
-  // Reflections
-  saveReflection: (input: Omit<DailyReflection, 'reflectionId' | 'userId' | 'username' | 'displayName' | 'teamId' | 'createdAt'>) => Promise<void>;
+  // Reflections (with Cloudinary attachments, Admin verify/comment/request changes)
+  submitReflection: (input: {
+    reflectionId: string;
+    reflectionDate: string;
+    title: string;
+    description: string;
+    attachmentIds: string[];
+    isEdit?: boolean;
+    previousStatus?: ReflectionStatus | null;
+  }) => Promise<void>;
+  uploadReflectionAttachment: (
+    file: File,
+    reflectionId: string,
+    onProgress?: (pct: number) => void
+  ) => Promise<ReflectionAttachment>;
+  removeReflectionAttachment: (attachmentId: string) => Promise<void>;
+  verifyReflection: (reflection: DailyReflection, optionalComment?: string) => Promise<void>;
+  requestReflectionChanges: (reflection: DailyReflection, comment: string) => Promise<void>;
+  addReflectionComment: (reflection: DailyReflection, commentText: string) => Promise<void>;
 
   // Notifications & announcements
   markNotificationRead: (notificationId: string) => Promise<void>;
@@ -136,6 +172,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [reflections, setReflections] = useState<DailyReflection[]>([]);
+  const [reflectionAttachments, setReflectionAttachments] = useState<ReflectionAttachment[]>([]);
+  const [reflectionComments, setReflectionComments] = useState<ReflectionComment[]>([]);
+  const [reflectionHistory, setReflectionHistory] = useState<ReflectionReviewHistory[]>([]);
   const [activities, setActivities] = useState<ActivityLog[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [attachments, setAttachments] = useState<TaskAttachmentMeta[]>([]);
@@ -157,6 +196,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setUsers([]);
         setTasks([]);
         setReflections([]);
+        setReflectionAttachments([]);
+        setReflectionComments([]);
+        setReflectionHistory([]);
         setActivities([]);
         setNotifications([]);
         setAttachments([]);
@@ -209,6 +251,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       )
     );
     unsubs.push(subscribeReflections(teamId, currentUser, setReflections, handleErr));
+    unsubs.push(subscribeReflectionAttachments(currentUser, setReflectionAttachments, handleErr));
+    if (currentUser.role === 'ADMIN') {
+      unsubs.push(subscribeAllReflectionCommentsAdmin(setReflectionComments, handleErr));
+      unsubs.push(subscribeAllReflectionHistoryAdmin(setReflectionHistory, handleErr));
+    }
     unsubs.push(subscribeActivities(teamId, currentUser, setActivities, handleErr));
     unsubs.push(subscribeNotifications(currentUser, setNotifications, handleErr));
     unsubs.push(subscribeAttachments(setAttachments, handleErr));
@@ -247,6 +294,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setUsers(PREVIEW_USERS);
         setTasks(PREVIEW_TASKS);
         setReflections(PREVIEW_REFLECTIONS);
+        setReflectionAttachments(PREVIEW_REFLECTION_ATTACHMENTS);
+        setReflectionComments(PREVIEW_REFLECTION_COMMENTS);
+        setReflectionHistory(PREVIEW_REFLECTION_HISTORY);
         setActivities(PREVIEW_ACTIVITIES);
         setNotifications(PREVIEW_NOTIFICATIONS);
         setAttachments(PREVIEW_ATTACHMENTS);
@@ -557,53 +607,319 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [appendPreviewActivity, currentUser, isPreviewMode, showToast]
   );
 
-  // ── Reflections ────────────────────────────────────────────────────────────
-  const saveReflection = useCallback(
-    async (
-      input: Omit<
-        DailyReflection,
-        'reflectionId' | 'userId' | 'username' | 'displayName' | 'teamId' | 'createdAt'
-      >
-    ) => {
-      if (!currentUser) return;
+  // ── Reflections (with Cloudinary & Admin Verification) ─────────────────────
+  const submitReflection = useCallback(
+    async (input: {
+      reflectionId: string;
+      reflectionDate: string;
+      title: string;
+      description: string;
+      attachmentIds: string[];
+      isEdit?: boolean;
+      previousStatus?: ReflectionStatus | null;
+    }) => {
+      if (!currentUser) throw new Error('Not signed in.');
       const nowIso = new Date().toISOString();
 
       if (isPreviewMode) {
-        const reflectionId = `${currentUser.uid}_${input.date}`;
-        const record: DailyReflection = {
-          ...input,
-          reflectionId,
-          userId: currentUser.uid,
-          username: currentUser.username,
-          displayName: currentUser.displayName,
-          teamId: currentUser.teamId,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        };
-        setReflections((prev) => {
-          const filtered = prev.filter((r) => !(r.userId === currentUser.uid && r.date === input.date));
-          return [record, ...filtered].sort((a, b) => b.date.localeCompare(a.date));
-        });
-        appendPreviewActivity(
-          'REFLECTION_SUBMITTED',
-          `Submitted daily reflection for ${input.date} (${input.rating}/5).`,
-          currentUser
-        );
-        showToast('Daily reflection saved', 'success', `Recorded for ${input.date}`);
+        if (input.isEdit) {
+          setReflections((prev) =>
+            prev.map((r) =>
+              r.reflectionId === input.reflectionId
+                ? {
+                    ...r,
+                    reflectionDate: input.reflectionDate,
+                    title: input.title.trim(),
+                    description: input.description.trim(),
+                    attachmentIds: input.attachmentIds,
+                    status: 'Pending Review',
+                    updatedAt: nowIso,
+                    submittedAt: nowIso,
+                  }
+                : r
+            )
+          );
+          if (input.previousStatus === 'Changes Requested') {
+            setReflectionHistory((prev) => [
+              {
+                historyId: `rh-${Date.now()}`,
+                reflectionId: input.reflectionId,
+                reviewerUid: currentUser.uid,
+                reviewerName: currentUser.displayName,
+                previousStatus: input.previousStatus || 'Changes Requested',
+                newStatus: 'Pending Review',
+                comment: 'Member edited and resubmitted reflection for review.',
+                createdAt: nowIso,
+                resubmittedAt: nowIso,
+              },
+              ...prev,
+            ]);
+          }
+          appendPreviewActivity(
+            'REFLECTION_UPDATED',
+            `Updated & resubmitted reflection "${input.title.trim()}".`,
+            currentUser
+          );
+          showToast('Reflection resubmitted', 'success', 'Status reset to Pending Review.');
+        } else {
+          const record: DailyReflection = {
+            reflectionId: input.reflectionId,
+            userId: currentUser.uid,
+            username: currentUser.username,
+            displayName: currentUser.displayName,
+            teamId: currentUser.teamId || TEAM_ID,
+            reflectionDate: input.reflectionDate,
+            title: input.title.trim(),
+            description: input.description.trim(),
+            status: 'Pending Review',
+            attachmentIds: input.attachmentIds,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            submittedAt: nowIso,
+            verifiedBy: null,
+            verifiedByName: null,
+            verifiedAt: null,
+          };
+          setReflections((prev) => [record, ...prev]);
+          setReflectionHistory((prev) => [
+            {
+              historyId: `rh-${Date.now()}`,
+              reflectionId: input.reflectionId,
+              reviewerUid: currentUser.uid,
+              reviewerName: currentUser.displayName,
+              previousStatus: null,
+              newStatus: 'Pending Review',
+              comment: 'Initial submission.',
+              createdAt: nowIso,
+            },
+            ...prev,
+          ]);
+          appendPreviewActivity(
+            'REFLECTION_SUBMITTED',
+            `Submitted daily reflection "${input.title.trim()}" (${input.reflectionDate}).`,
+            currentUser
+          );
+          showToast('Daily reflection submitted', 'success', 'Waiting for admin review.');
+        }
         return;
       }
 
-      await saveReflectionFirebase(
-        {
-          ...input,
-          userId: currentUser.uid,
-          username: currentUser.username,
-          displayName: currentUser.displayName,
-          teamId: currentUser.teamId || TEAM_ID,
-        },
-        currentUser
+      await createOrUpdateReflectionFirebase(input, currentUser);
+      showToast(
+        input.isEdit ? 'Reflection resubmitted' : 'Daily reflection submitted',
+        'success',
+        'Synced with Firestore in real time.'
       );
-      showToast('Daily reflection saved to Firestore', 'success');
+    },
+    [appendPreviewActivity, currentUser, isPreviewMode, showToast]
+  );
+
+  const uploadReflectionAttachment = useCallback(
+    async (
+      file: File,
+      reflectionId: string,
+      onProgress?: (pct: number) => void
+    ): Promise<ReflectionAttachment> => {
+      if (!currentUser) throw new Error('Not signed in.');
+
+      const result = await uploadReflectionFileToCloudinary(file, reflectionId, onProgress);
+      const nowIso = new Date().toISOString();
+      const metaInput: Omit<ReflectionAttachment, 'attachmentId'> = {
+        reflectionId,
+        userId: currentUser.uid,
+        cloudinaryPublicId: result.cloudinaryPublicId,
+        secureUrl: result.secureUrl,
+        originalFileName: result.originalFileName,
+        mimeType: result.mimeType,
+        fileSize: result.fileSize,
+        resourceType: result.resourceType,
+        uploadedAt: nowIso,
+      };
+
+      if (isPreviewMode) {
+        const meta = { ...metaInput, attachmentId: `ra-${Date.now()}` };
+        setReflectionAttachments((prev) => [meta, ...prev]);
+        return meta;
+      }
+
+      const saved = await saveReflectionAttachmentMetaFirebase(metaInput);
+      return saved;
+    },
+    [currentUser, isPreviewMode]
+  );
+
+  const removeReflectionAttachment = useCallback(
+    async (attachmentId: string) => {
+      if (isPreviewMode) {
+        setReflectionAttachments((prev) => prev.filter((a) => a.attachmentId !== attachmentId));
+        return;
+      }
+      await deleteReflectionAttachmentMetaFirebase(attachmentId);
+    },
+    [isPreviewMode]
+  );
+
+  const verifyReflection = useCallback(
+    async (reflection: DailyReflection, optionalComment?: string) => {
+      if (!currentUser || currentUser.role !== 'ADMIN') {
+        throw new Error('Only admins can verify reflections.');
+      }
+      const nowIso = new Date().toISOString();
+
+      if (isPreviewMode) {
+        setReflections((prev) =>
+          prev.map((r) =>
+            r.reflectionId === reflection.reflectionId
+              ? {
+                  ...r,
+                  status: 'Verified',
+                  verifiedBy: currentUser.uid,
+                  verifiedByName: currentUser.displayName,
+                  verifiedAt: nowIso,
+                  updatedAt: nowIso,
+                }
+              : r
+          )
+        );
+        if (optionalComment?.trim()) {
+          setReflectionComments((prev) => [
+            ...prev,
+            {
+              commentId: `rc-${Date.now()}`,
+              reflectionId: reflection.reflectionId,
+              authorUid: currentUser.uid,
+              authorName: currentUser.displayName,
+              authorRole: 'ADMIN',
+              commentText: optionalComment.trim(),
+              createdAt: nowIso,
+            },
+          ]);
+        }
+        setReflectionHistory((prev) => [
+          {
+            historyId: `rh-${Date.now()}`,
+            reflectionId: reflection.reflectionId,
+            reviewerUid: currentUser.uid,
+            reviewerName: currentUser.displayName,
+            previousStatus: reflection.status,
+            newStatus: 'Verified',
+            comment: optionalComment?.trim() || 'Reflection verified.',
+            createdAt: nowIso,
+          },
+          ...prev,
+        ]);
+        appendPreviewActivity(
+          'REFLECTION_VERIFIED',
+          `Verified ${reflection.displayName}'s reflection "${reflection.title}".`,
+          currentUser
+        );
+        showToast('Reflection Verified', 'success', reflection.title);
+        return;
+      }
+
+      await verifyReflectionFirebase(reflection, currentUser, optionalComment);
+      showToast('Reflection Verified', 'success', `${reflection.displayName} sees this live.`);
+    },
+    [appendPreviewActivity, currentUser, isPreviewMode, showToast]
+  );
+
+  const requestReflectionChanges = useCallback(
+    async (reflection: DailyReflection, comment: string) => {
+      if (!currentUser || currentUser.role !== 'ADMIN') {
+        throw new Error('Only admins can request changes.');
+      }
+      if (!comment.trim()) {
+        throw new Error('Please enter a comment explaining what needs correction.');
+      }
+      const nowIso = new Date().toISOString();
+
+      if (isPreviewMode) {
+        setReflections((prev) =>
+          prev.map((r) =>
+            r.reflectionId === reflection.reflectionId
+              ? {
+                  ...r,
+                  status: 'Changes Requested',
+                  verifiedBy: null,
+                  verifiedByName: null,
+                  verifiedAt: null,
+                  updatedAt: nowIso,
+                }
+              : r
+          )
+        );
+        setReflectionComments((prev) => [
+          ...prev,
+          {
+            commentId: `rc-${Date.now()}`,
+            reflectionId: reflection.reflectionId,
+            authorUid: currentUser.uid,
+            authorName: currentUser.displayName,
+            authorRole: 'ADMIN',
+            commentText: comment.trim(),
+            createdAt: nowIso,
+          },
+        ]);
+        setReflectionHistory((prev) => [
+          {
+            historyId: `rh-${Date.now()}`,
+            reflectionId: reflection.reflectionId,
+            reviewerUid: currentUser.uid,
+            reviewerName: currentUser.displayName,
+            previousStatus: reflection.status,
+            newStatus: 'Changes Requested',
+            comment: comment.trim(),
+            createdAt: nowIso,
+          },
+          ...prev,
+        ]);
+        appendPreviewActivity(
+          'REFLECTION_CHANGES_REQUESTED',
+          `Requested changes on ${reflection.displayName}'s reflection "${reflection.title}".`,
+          currentUser
+        );
+        showToast('Changes requested', 'warning', `${reflection.displayName} can now edit & resubmit.`);
+        return;
+      }
+
+      await requestReflectionChangesFirebase(reflection, currentUser, comment);
+      showToast('Changes requested', 'warning', `${reflection.displayName} notified in real time.`);
+    },
+    [appendPreviewActivity, currentUser, isPreviewMode, showToast]
+  );
+
+  const addReflectionComment = useCallback(
+    async (reflection: DailyReflection, commentText: string) => {
+      if (!currentUser || currentUser.role !== 'ADMIN') {
+        throw new Error('Only admins can add review comments.');
+      }
+      if (!commentText.trim()) throw new Error('Comment cannot be empty.');
+      const nowIso = new Date().toISOString();
+
+      if (isPreviewMode) {
+        setReflectionComments((prev) => [
+          ...prev,
+          {
+            commentId: `rc-${Date.now()}`,
+            reflectionId: reflection.reflectionId,
+            authorUid: currentUser.uid,
+            authorName: currentUser.displayName,
+            authorRole: 'ADMIN',
+            commentText: commentText.trim(),
+            createdAt: nowIso,
+          },
+        ]);
+        appendPreviewActivity(
+          'REFLECTION_COMMENTED',
+          `Commented on ${reflection.displayName}'s reflection "${reflection.title}".`,
+          currentUser
+        );
+        showToast('Comment submitted', 'success');
+        return;
+      }
+
+      await addReflectionCommentFirebase(reflection, currentUser, commentText);
+      showToast('Comment submitted', 'success', 'Visible to the team member immediately.');
     },
     [appendPreviewActivity, currentUser, isPreviewMode, showToast]
   );
@@ -818,6 +1134,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     users,
     tasks,
     reflections,
+    reflectionAttachments,
+    reflectionComments,
+    reflectionHistory,
     activities,
     notifications: visibleNotifications,
     attachments,
@@ -834,7 +1153,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateTask,
     toggleTaskCompleted,
     deleteTask,
-    saveReflection,
+    submitReflection,
+    uploadReflectionAttachment,
+    removeReflectionAttachment,
+    verifyReflection,
+    requestReflectionChanges,
+    addReflectionComment,
     markNotificationRead,
     markAllNotificationsRead,
     broadcastAnnouncement,

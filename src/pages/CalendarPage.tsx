@@ -57,7 +57,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
   }, [month]);
 
   const selectedTasks = scopedTasks.filter((t) => t.dueDate === selectedDay);
-  const selectedReflections = scopedReflections.filter((r) => r.date === selectedDay);
+  const selectedReflections = scopedReflections.filter((r) => r.reflectionDate === selectedDay);
 
   return (
     <div className="space-y-5">
@@ -144,7 +144,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
               const hasDone = dayTasks.some((t) => t.status === 'Completed');
               const hasPending = dayTasks.some((t) => t.status !== 'Completed' && !isTaskOverdue(t));
               const hasOverdue = dayTasks.some((t) => isTaskOverdue(t));
-              const hasRefl = scopedReflections.some((r) => r.date === key);
+              const hasRefl = scopedReflections.some((r) => r.reflectionDate === key);
 
               return (
                 <button
@@ -241,9 +241,9 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                 {selectedReflections.map((r) => (
                   <div key={r.reflectionId} className="glass-subtle p-3 text-xs">
                     <p className="font-semibold text-violet-800">
-                      {r.displayName} · {r.rating}/5
+                      {r.displayName} · {r.status}
                     </p>
-                    <p className="mt-1 text-[#4a3f5e]">{r.accomplishments}</p>
+                    <p className="mt-1 text-[#4a3f5e]">{r.title}</p>
                   </div>
                 ))}
               </div>

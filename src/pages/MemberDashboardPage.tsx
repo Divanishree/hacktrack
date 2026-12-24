@@ -137,15 +137,11 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({
             <div className="mt-4 flex flex-wrap items-center gap-2.5">
               <button onClick={onOpenCreateTask} className="btn-primary">
                 <PlusCircle className="h-4 w-4" />
-                Add Task
+                Create Task
               </button>
               <button onClick={() => onNavigate('reflection')} className="btn-secondary">
                 <BookOpen className="h-4 w-4" />
                 Daily Reflection
-              </button>
-              <button onClick={handleExportMyPdf} className="btn-secondary">
-                <Download className="h-4 w-4" />
-                My PDF Report
               </button>
             </div>
           </div>

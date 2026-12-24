@@ -2,6 +2,9 @@ import {
   ActivityLog,
   AppNotification,
   DailyReflection,
+  ReflectionAttachment,
+  ReflectionComment,
+  ReflectionReviewHistory,
   TaskAttachmentMeta,
   TaskItem,
   UserProfile,
@@ -77,6 +80,9 @@ export const PREVIEW_USERS: UserProfile[] = [
 
 export const PREVIEW_TASKS: TaskItem[] = [];
 export const PREVIEW_REFLECTIONS: DailyReflection[] = [];
+export const PREVIEW_REFLECTION_ATTACHMENTS: ReflectionAttachment[] = [];
+export const PREVIEW_REFLECTION_COMMENTS: ReflectionComment[] = [];
+export const PREVIEW_REFLECTION_HISTORY: ReflectionReviewHistory[] = [];
 export const PREVIEW_ACTIVITIES: ActivityLog[] = [];
 export const PREVIEW_NOTIFICATIONS: AppNotification[] = [];
 export const PREVIEW_ATTACHMENTS: TaskAttachmentMeta[] = [];

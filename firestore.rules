@@ -137,17 +137,89 @@ service cloud.firestore {
     match /dailyReflections/{reflectionId} {
       allow read: if isAdmin() || isOwner(resource.data.userId);
 
+      // Members can ONLY create reflections as 'Pending Review' with no verification fields
       allow create: if isSignedIn() &&
         hasUserProfile() &&
         request.resource.data.userId == request.auth.uid &&
         request.resource.data.teamId == userDoc().data.teamId &&
-        request.resource.data.rating >= 1 &&
-        request.resource.data.rating <= 5;
+        request.resource.data.status == 'Pending Review' &&
+        request.resource.data.verifiedBy == null &&
+        request.resource.data.verifiedAt == null &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() > 0 &&
+        request.resource.data.title.size() <= 200;
 
-      allow update: if isOwner(resource.data.userId) &&
-        request.resource.data.userId == resource.data.userId;
+      // Admins can verify, request changes, or add review timestamps.
+      // Owners can ONLY edit content/attachments & resubmit as 'Pending Review' — NEVER self-verify!
+      allow update: if isAdmin() || (
+        isOwner(resource.data.userId) &&
+        request.resource.data.userId == resource.data.userId &&
+        request.resource.data.teamId == resource.data.teamId &&
+        request.resource.data.verifiedBy == resource.data.verifiedBy &&
+        request.resource.data.verifiedAt == resource.data.verifiedAt &&
+        request.resource.data.status == 'Pending Review' &&
+        resource.data.status != 'Verified'
+      );
 
+      allow delete: if isAdmin() || (
+        isOwner(resource.data.userId) &&
+        resource.data.status != 'Verified'
+      );
+    }
+
+    // ── Reflection Attachments (Cloudinary metadata only; no file binaries) ───
+    match /reflectionAttachments/{attachmentId} {
+      allow read: if isAdmin() || isOwner(resource.data.userId);
+
+      allow create: if isSignedIn() &&
+        hasUserProfile() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.fileSize is number &&
+        request.resource.data.fileSize > 0 &&
+        request.resource.data.fileSize <= 10 * 1024 * 1024 &&
+        request.resource.data.secureUrl is string &&
+        request.resource.data.cloudinaryPublicId is string;
+
+      allow update: if false;
       allow delete: if isAdmin() || isOwner(resource.data.userId);
+    }
+
+    // ── Reflection Review Comments (Admins post official review comments) ─────
+    match /reflectionComments/{commentId} {
+      allow read: if isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/dailyReflections/$(resource.data.reflectionId)) &&
+        get(/databases/$(database)/documents/dailyReflections/$(resource.data.reflectionId)).data.userId == request.auth.uid
+      );
+
+      allow create: if isAdmin() &&
+        request.resource.data.authorUid == request.auth.uid &&
+        request.resource.data.authorRole == 'ADMIN' &&
+        request.resource.data.commentText is string &&
+        request.resource.data.commentText.size() > 0 &&
+        request.resource.data.commentText.size() <= 3000;
+
+      allow update, delete: if false; // Preserve complete review comment history
+    }
+
+    // ── Reflection Review History (Immutable audit trail) ─────────────────────
+    match /reflectionReviewHistory/{historyId} {
+      allow read: if isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/dailyReflections/$(resource.data.reflectionId)) &&
+        get(/databases/$(database)/documents/dailyReflections/$(resource.data.reflectionId)).data.userId == request.auth.uid
+      );
+
+      allow create: if isAdmin() || (
+        isSignedIn() &&
+        hasUserProfile() &&
+        request.resource.data.reviewerUid == request.auth.uid &&
+        request.resource.data.newStatus == 'Pending Review' &&
+        exists(/databases/$(database)/documents/dailyReflections/$(request.resource.data.reflectionId)) &&
+        get(/databases/$(database)/documents/dailyReflections/$(request.resource.data.reflectionId)).data.userId == request.auth.uid
+      );
+
+      allow update, delete: if false;
     }
 
     // ── Activity Logs (append-only; protected from tampering) ─────────────────

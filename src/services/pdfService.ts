@@ -148,17 +148,16 @@ export function generateHacktrackReportPDF(opts: ReportExportOptions): void {
   autoTable(doc, {
     startY: y + 10,
     margin: { left: 40, right: 40 },
-    head: [['Date', 'Member', 'Accomplishments', 'Learnings', 'Tomorrow', 'Rating']],
+    head: [['Date', 'Member', 'Title', 'Description', 'Status']],
     body: opts.reflections.length
       ? opts.reflections.slice(0, 12).map((r) => [
-          formatShortDate(r.date),
+          formatShortDate(r.reflectionDate),
           r.displayName,
-          r.accomplishments,
-          r.learnings,
-          r.tomorrowPlan,
-          `${r.rating}/5`,
+          r.title,
+          r.description,
+          r.status,
         ])
-      : [['—', '—', 'No reflections recorded for this period', '—', '—', '—']],
+      : [['—', '—', 'No reflections recorded for this period', '—', '—']],
     headStyles: { fillColor: [76, 29, 149], textColor: 255, fontSize: 8 },
     bodyStyles: { fontSize: 7.5, textColor: [30, 41, 59] },
     alternateRowStyles: { fillColor: [248, 250, 252] },

@@ -84,21 +84,60 @@ export interface TaskItem {
   history?: TaskHistoryEntry[];
 }
 
+export type ReflectionStatus = 'Pending Review' | 'Verified' | 'Changes Requested';
+
 export interface DailyReflection {
   reflectionId: string;
   userId: string;
   username: string;
   displayName: string;
   teamId: string;
-  date: string; // YYYY-MM-DD
-  accomplishments: string;
-  learnings: string;
-  challenges: string;
-  tomorrowPlan: string;
-  rating: 1 | 2 | 3 | 4 | 5;
-  notes?: string;
+  reflectionDate: string; // YYYY-MM-DD
+  title: string;
+  description: string;
+  status: ReflectionStatus;
+  attachmentIds: string[];
   createdAt: string;
-  updatedAt?: string;
+  updatedAt: string;
+  submittedAt: string;
+  verifiedBy: string | null;
+  verifiedByName?: string | null;
+  verifiedAt: string | null;
+}
+
+export interface ReflectionAttachment {
+  attachmentId: string;
+  reflectionId: string;
+  userId: string;
+  cloudinaryPublicId: string;
+  secureUrl: string;
+  originalFileName: string;
+  mimeType: string;
+  fileSize: number;
+  resourceType: 'image' | 'raw' | 'video' | 'auto';
+  uploadedAt: string;
+}
+
+export interface ReflectionComment {
+  commentId: string;
+  reflectionId: string;
+  authorUid: string;
+  authorName: string;
+  authorRole: UserRole;
+  commentText: string;
+  createdAt: string;
+}
+
+export interface ReflectionReviewHistory {
+  historyId: string;
+  reflectionId: string;
+  reviewerUid: string;
+  reviewerName: string;
+  previousStatus: ReflectionStatus | null;
+  newStatus: ReflectionStatus;
+  comment: string | null;
+  createdAt: string;
+  resubmittedAt?: string | null;
 }
 
 export type ActivityAction =
@@ -112,6 +151,10 @@ export type ActivityAction =
   | 'TASK_REOPENED'
   | 'TASK_DELETED'
   | 'REFLECTION_SUBMITTED'
+  | 'REFLECTION_UPDATED'
+  | 'REFLECTION_VERIFIED'
+  | 'REFLECTION_CHANGES_REQUESTED'
+  | 'REFLECTION_COMMENTED'
   | 'FILE_UPLOADED'
   | 'MEMBER_UPDATED'
   | 'ANNOUNCEMENT_SENT'

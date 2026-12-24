@@ -1,4 +1,5 @@
 import * as admin from 'firebase-admin';
+import * as crypto from 'crypto';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
@@ -431,4 +432,55 @@ export const sendAnnouncement = onCall({ region: REGION }, async (request) => {
   });
 
   return { success: true };
+});
+
+/**
+ * Generates a short-lived signed Cloudinary upload payload (for Blaze plan users).
+ * Requires backend secrets: CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET.
+ */
+export const getCloudinaryUploadSignature = onCall({ region: REGION }, async (request) => {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'Authentication required to upload files.');
+  }
+
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+  if (!cloudName || !apiKey || !apiSecret) {
+    throw new HttpsError(
+      'failed-precondition',
+      'Cloudinary backend secrets are not configured on Cloud Functions.'
+    );
+  }
+
+  const reflectionId = String(request.data?.reflectionId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const fileName = String(request.data?.fileName || '').trim();
+  const fileSize = Number(request.data?.fileSize || 0);
+  const mimeType = String(request.data?.mimeType || '');
+
+  const allowedExt = new Set([
+    'jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf', 'txt', 'md', 'csv', 'json', 'doc', 'docx', 'pptx', 'zip',
+  ]);
+  const ext = fileName.includes('.') ? fileName.split('.').pop()!.toLowerCase() : '';
+  if (!reflectionId || !fileName || !allowedExt.has(ext)) {
+    throw new HttpsError('invalid-argument', 'Invalid reflection ID or unsupported file type.');
+  }
+  if (fileSize <= 0 || fileSize > 10 * 1024 * 1024) {
+    throw new HttpsError('invalid-argument', 'File must be between 1 byte and 10 MB.');
+  }
+
+  const isImage = mimeType.startsWith('image/') && ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext);
+  const resourceType: 'image' | 'raw' = isImage ? 'image' : 'raw';
+  const safeBase = fileName.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60);
+  const folder = `hacktrack/reflections/${request.auth.uid}/${reflectionId}`;
+  const publicId = `${Date.now()}_${safeBase}`;
+  const timestamp = Math.floor(Date.now() / 1000);
+
+  const paramsToSign = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}`;
+  const signature = crypto
+    .createHash('sha1')
+    .update(`${paramsToSign}${apiSecret}`)
+    .digest('hex');
+
+  return { cloudName, apiKey, signature, timestamp, folder, publicId, resourceType };
 });

@@ -137,15 +137,23 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                   <div className="space-y-2">
                     {reflections.slice(0, 3).map((r) => (
                       <div key={r.reflectionId} className="glass-subtle p-3.5">
-                        <div className="mb-1 flex items-center justify-between">
+                        <div className="mb-1 flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-violet-700">
-                            {formatShortDate(r.date)}
+                            {formatShortDate(r.reflectionDate)} · {r.title}
                           </span>
-                          <span className="inline-flex items-center gap-1 text-xs text-amber-700">
-                            <Star className="h-3.5 w-3.5 fill-amber-300" /> {r.rating}/5
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                              r.status === 'Verified'
+                                ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                                : r.status === 'Changes Requested'
+                                  ? 'border-rose-300 bg-rose-50 text-rose-700'
+                                  : 'border-amber-300 bg-amber-50 text-amber-800'
+                            }`}
+                          >
+                            {r.status}
                           </span>
                         </div>
-                        <p className="text-xs text-[#3f3354]">{r.accomplishments}</p>
+                        <p className="line-clamp-2 text-xs text-[#3f3354]">{r.description}</p>
                       </div>
                     ))}
                   </div>

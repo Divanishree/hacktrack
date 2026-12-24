@@ -71,10 +71,17 @@ export const ALLOWED_ATTACHMENT_TYPES = [
   'image/gif',
   'application/pdf',
   'text/plain',
+  'text/csv',
+  'text/markdown',
   'application/json',
+  'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   'application/zip',
+];
+
+export const ALLOWED_REFLECTION_EXTENSIONS = [
+  'jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf', 'txt', 'md', 'csv', 'json', 'doc', 'docx', 'pptx', 'zip',
 ];
 
 export const MAX_ATTACHMENT_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
