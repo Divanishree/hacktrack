@@ -7,7 +7,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { db, functions, isFirebaseConfigured } from '../firebase/config';
+import { auth, db, functions, isFirebaseConfigured } from '../firebase/config';
 import {
   EmailNotificationRecord,
   MeetingAttendanceRecord,
@@ -16,26 +16,36 @@ import {
 } from '../types';
 import { TEAM_ID } from '../utils/constants';
 
-function requireFunctions() {
-  if (!isFirebaseConfigured || !functions) {
-    throw new Error(
-      'Firebase Cloud Functions are not connected yet. Deploy `functions/` and configure EmailJS secrets (see EMAILJS_MEETINGS_SETUP.md).'
-    );
+const USE_CLOUD_FN = import.meta.env.VITE_USE_CLOUD_FUNCTIONS === 'true';
+
+async function postVercelApi<T>(path: string, body: Record<string, unknown>): Promise<T> {
+  const fbUser = auth?.currentUser;
+  if (!fbUser) {
+    throw new Error('Please sign in first to perform this action.');
   }
-  return functions;
+  const idToken = await fbUser.getIdToken();
+  const resp = await fetch(path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(body),
+  });
+  const text = await resp.text().catch(() => '');
+  let data: Record<string, unknown> = {};
+  try {
+    data = JSON.parse(text);
+  } catch {
+    // non-JSON response
+  }
+  if (!resp.ok) {
+    throw new Error(String(data.error || `Request failed (${resp.status})`));
+  }
+  return data as T;
 }
 
-function humanizeFnError(err: unknown): Error {
-  const raw = err as { code?: string; message?: string };
-  if (raw?.code === 'functions/not-found' || raw?.code === 'functions/unavailable') {
-    return new Error(
-      'Backend Cloud Functions are not deployed yet. See EMAILJS_MEETINGS_SETUP.md to deploy Firebase Functions & EmailJS secrets.'
-    );
-  }
-  return new Error(raw?.message || 'Operation failed.');
-}
-
-// ── Email OTP Verification (Strictly Backend-Verified) ───────────────────────
+// ── Email OTP Verification (100% Free Vercel Serverless OR Cloud Functions) ──
 
 export async function callRequestEmailOtp(email: string): Promise<{
   success: boolean;
@@ -43,17 +53,14 @@ export async function callRequestEmailOtp(email: string): Promise<{
   expiresAt: string;
   cooldownSeconds: number;
 }> {
-  const fns = requireFunctions();
-  try {
+  if (USE_CLOUD_FN && functions) {
     const fn = httpsCallable<{ email: string }, { success: boolean; email: string; expiresAt: string; cooldownSeconds: number }>(
-      fns,
+      functions,
       'requestEmailVerificationOtp'
     );
-    const res = await fn({ email });
-    return res.data;
-  } catch (err) {
-    throw humanizeFnError(err);
+    return (await fn({ email })).data;
   }
+  return postVercelApi('/api/email-otp', { action: 'send', email });
 }
 
 export async function callVerifyEmailOtp(otp: string): Promise<{
@@ -62,20 +69,17 @@ export async function callVerifyEmailOtp(otp: string): Promise<{
   emailVerified: boolean;
   emailVerifiedAt: string;
 }> {
-  const fns = requireFunctions();
-  try {
+  if (USE_CLOUD_FN && functions) {
     const fn = httpsCallable<{ otp: string }, { success: boolean; email: string; emailVerified: boolean; emailVerifiedAt: string }>(
-      fns,
+      functions,
       'verifyEmailOtp'
     );
-    const res = await fn({ otp });
-    return res.data;
-  } catch (err) {
-    throw humanizeFnError(err);
+    return (await fn({ otp })).data;
   }
+  return postVercelApi('/api/email-otp', { action: 'verify', otp });
 }
 
-// ── Meeting Management Cloud Functions (Equal Permissions for All 4 Users) ───
+// ── Meeting Management (Equal Permissions for All 4 Users) ───────────────────
 
 export async function callCreateMeeting(payload: {
   title: string;
@@ -84,17 +88,14 @@ export async function callCreateMeeting(payload: {
   scheduledTime: string;
   duration: number;
 }): Promise<{ success: boolean; meeting: MeetingRecord; emailSummary: { sent: number; failed: number; skipped: number } }> {
-  const fns = requireFunctions();
-  try {
+  if (USE_CLOUD_FN && functions) {
     const fn = httpsCallable<typeof payload, { success: boolean; meeting: MeetingRecord; emailSummary: { sent: number; failed: number; skipped: number } }>(
-      fns,
+      functions,
       'createMeeting'
     );
-    const res = await fn(payload);
-    return res.data;
-  } catch (err) {
-    throw humanizeFnError(err);
+    return (await fn(payload)).data;
   }
+  return postVercelApi('/api/meetings-action', { action: 'create', ...payload });
 }
 
 export async function callUpdateMeeting(payload: {
@@ -106,28 +107,22 @@ export async function callUpdateMeeting(payload: {
   scheduledTime?: string;
   duration?: number;
 }): Promise<{ success: boolean }> {
-  const fns = requireFunctions();
-  try {
-    const fn = httpsCallable<typeof payload, { success: boolean }>(fns, 'updateMeeting');
-    const res = await fn(payload);
-    return res.data;
-  } catch (err) {
-    throw humanizeFnError(err);
+  if (USE_CLOUD_FN && functions) {
+    const fn = httpsCallable<typeof payload, { success: boolean }>(functions, 'updateMeeting');
+    return (await fn(payload)).data;
   }
+  return postVercelApi('/api/meetings-action', { ...payload });
 }
 
 export async function callStartMeeting(meetingId: string): Promise<{ success: boolean; startedAt: string }> {
-  const fns = requireFunctions();
-  try {
+  if (USE_CLOUD_FN && functions) {
     const fn = httpsCallable<{ meetingId: string }, { success: boolean; startedAt: string }>(
-      fns,
+      functions,
       'startMeeting'
     );
-    const res = await fn({ meetingId });
-    return res.data;
-  } catch (err) {
-    throw humanizeFnError(err);
+    return (await fn({ meetingId })).data;
   }
+  return postVercelApi('/api/meetings-action', { action: 'start', meetingId });
 }
 
 export async function callEndMeetingForEveryone(meetingId: string): Promise<{
@@ -135,30 +130,30 @@ export async function callEndMeetingForEveryone(meetingId: string): Promise<{
   endedAt: string;
   attendanceSummary: string;
 }> {
-  const fns = requireFunctions();
-  try {
+  if (USE_CLOUD_FN && functions) {
     const fn = httpsCallable<
       { meetingId: string },
       { success: boolean; endedAt: string; attendanceSummary: string }
-    >(fns, 'endMeetingForEveryone');
-    const res = await fn({ meetingId });
-    return res.data;
-  } catch (err) {
-    throw humanizeFnError(err);
+    >(functions, 'endMeetingForEveryone');
+    return (await fn({ meetingId })).data;
   }
+  return postVercelApi('/api/meetings-action', { action: 'end', meetingId });
 }
 
 export async function callRecordAttendance(
   meetingId: string,
   event: 'join' | 'leave'
 ): Promise<void> {
-  const fns = requireFunctions();
   try {
-    const fn = httpsCallable<{ meetingId: string; event: 'join' | 'leave' }, { success: boolean }>(
-      fns,
-      'recordMeetingAttendance'
-    );
-    await fn({ meetingId, event });
+    if (USE_CLOUD_FN && functions) {
+      const fn = httpsCallable<{ meetingId: string; event: 'join' | 'leave' }, { success: boolean }>(
+        functions,
+        'recordMeetingAttendance'
+      );
+      await fn({ meetingId, event });
+      return;
+    }
+    await postVercelApi('/api/meetings-action', { action: 'attendance', meetingId, event });
   } catch (err) {
     console.warn('Attendance event sync error:', err);
   }
@@ -170,21 +165,22 @@ export async function callGetJitsiToken(): Promise<{
   roomName?: string;
   message?: string;
 }> {
-  const fns = requireFunctions();
-  try {
-    const fn = httpsCallable<
-      Record<string, never>,
-      { configured: boolean; token: string | null; roomName?: string; message?: string }
-    >(fns, 'getJitsiMeetingToken');
-    const res = await fn({});
-    return res.data;
-  } catch {
-    return {
-      configured: false,
-      token: null,
-      message: 'JaaS moderator token endpoint unavailable.',
-    };
+  if (USE_CLOUD_FN && functions) {
+    try {
+      const fn = httpsCallable<
+        Record<string, never>,
+        { configured: boolean; token: string | null; roomName?: string; message?: string }
+      >(functions, 'getJitsiMeetingToken');
+      return (await fn({})).data;
+    } catch {
+      // fall through
+    }
   }
+  return {
+    configured: false,
+    token: null,
+    message: 'Using configured Jitsi domain without JaaS moderator JWT.',
+  };
 }
 
 // ── Real-Time Firestore Subscriptions ────────────────────────────────────────
