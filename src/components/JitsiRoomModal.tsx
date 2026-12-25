@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Loader2, PhoneOff, Video, X } from 'lucide-react';
 import { MeetingRecord, UserProfile } from '../types';
@@ -156,23 +157,23 @@ export const JitsiRoomModal: React.FC<JitsiRoomModalProps> = ({
     onRequestEndForEveryone(meeting);
   };
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {meeting && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center p-2 sm:p-4">
+        <div className="fixed inset-0 z-[999] flex items-center justify-center p-2 sm:p-4">
           <motion.div
             variants={modalBackdrop}
             initial="hidden"
             animate="visible"
             exit="exit"
-            className="absolute inset-0 bg-[#211732]/75 backdrop-blur-md"
+            className="absolute inset-0 bg-[#211732]/80 backdrop-blur-md"
           />
           <motion.div
             variants={modalPanel}
             initial="hidden"
             animate="visible"
             exit="exit"
-            className="relative z-10 flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/80 bg-[#fffdf9] shadow-2xl"
+            className="relative z-10 flex h-[95vh] w-full max-w-[96vw] flex-col overflow-hidden rounded-2xl border border-white/80 bg-[#fffdf9] shadow-2xl"
           >
             {/* Room Header */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/70 bg-[#fffaf4] px-4 py-3">
@@ -243,6 +244,7 @@ export const JitsiRoomModal: React.FC<JitsiRoomModalProps> = ({
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 };

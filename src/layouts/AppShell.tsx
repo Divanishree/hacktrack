@@ -59,7 +59,13 @@ export const AppShell: React.FC<AppShellProps> = ({
   } = useApp();
 
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(activePage !== 'meetings');
   const [clock, setClock] = useState(new Date());
+
+  // Automatically collapse sidebar on Meetings for a clean full-screen view; reopen on other pages
+  useEffect(() => {
+    setDesktopSidebarOpen(activePage !== 'meetings');
+  }, [activePage]);
 
   useEffect(() => {
     const t = setInterval(() => setClock(new Date()), 30000);
@@ -232,10 +238,20 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Persistent Full-Website Supplied Artwork & Live Animations */}
       <AmbientBackdrop variant="workspace" />
 
-      {/* Desktop Fixed Velvet Plum Frosted Glass Sidebar */}
-      <aside className="sticky top-0 z-20 hidden h-screen w-64 shrink-0 border-r border-violet-200/75 bg-gradient-to-b from-[#fffdf9]/90 via-[#fff7ed]/90 to-[#f8f0ff]/90 backdrop-blur-2xl lg:block">
-        {renderSidebarContent()}
-      </aside>
+      {/* Desktop Fixed Warm Ivory Frosted Glass Sidebar (auto-collapses on Meetings) */}
+      <AnimatePresence initial={false}>
+        {desktopSidebarOpen && (
+          <motion.aside
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: 256, opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="sticky top-0 z-20 hidden h-screen shrink-0 overflow-hidden border-r border-violet-200/75 bg-gradient-to-b from-[#fffdf9]/90 via-[#fff7ed]/90 to-[#f8f0ff]/90 backdrop-blur-2xl lg:block"
+          >
+            <div className="h-full w-64">{renderSidebarContent()}</div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
 
       {/* Mobile Animated Drawer */}
       <AnimatePresence>
@@ -306,6 +322,14 @@ export const AppShell: React.FC<AppShellProps> = ({
               aria-label="Open menu"
             >
               <Menu className="h-5 w-5" />
+            </button>
+            <button
+              onClick={() => setDesktopSidebarOpen((o) => !o)}
+              className="hidden rounded-xl border border-amber-200/65 bg-white/80 p-2 text-[#3f3354] transition hover:border-violet-300 hover:bg-violet-100/75 lg:inline-flex"
+              aria-label={desktopSidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+              title={desktopSidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+            >
+              {desktopSidebarOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
             <div className="min-w-0">
               <p className="truncate font-display text-sm font-bold text-[#241b35] sm:text-base">
