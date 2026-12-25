@@ -3,7 +3,7 @@ import {
   getAdminDb,
   getAdminFieldValue,
   verifyCaller,
-} from './_shared';
+} from './_shared.js';
 
 const JITSI_DOMAIN = process.env.VITE_JITSI_DOMAIN || process.env.JITSI_DOMAIN || 'meet.jit.si';
 const ROOM_ID = process.env.VITE_MEETING_ROOM_ID || process.env.MEETING_ROOM_ID || 'hacktrack-iitm-permanent-room';

@@ -1,4 +1,4 @@
-import { broadcastMeetingEmail, getAdminDb } from './_shared';
+import { broadcastMeetingEmail, getAdminDb } from './_shared.js';
 
 /**
  * FREE 10-minute reminder & 5-minute absent-member check endpoint.

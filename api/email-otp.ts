@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { getAdminDb, sendEmailViaEmailJsRest, verifyCaller } from './_shared';
+import { getAdminDb, sendEmailViaEmailJsRest, verifyCaller } from './_shared.js';
 
 const OTP_EXPIRY_MS = 10 * 60 * 1000;
 const OTP_COOLDOWN_MS = 60 * 1000;

@@ -1,28 +1,42 @@
-import admin from 'firebase-admin';
+import { cert, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 
 /**
  * Shared Firebase Admin initializer for Vercel Serverless Functions (`api/*.ts`).
- * Reads FIREBASE_SERVICE_ACCOUNT_JSON from Vercel Secret Environment Variables (100% FREE on Spark!).
- * NEVER commit a service account JSON file to git or expose it in VITE_ variables.
+ * Uses modular `firebase-admin/*` ESM imports for full compatibility with `"type": "module"`
+ * and `firebase-admin@13.x`.
+ * Reads FIREBASE_SERVICE_ACCOUNT_JSON strictly from Vercel Secret Environment Variables.
  */
-export function getAdminDb() {
-  if (!admin.apps.length) {
+function ensureAdminApp() {
+  if (!getApps().length) {
     const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
     if (!raw) {
       throw new Error(
-        'Missing FIREBASE_SERVICE_ACCOUNT_JSON in Vercel Environment Variables. Download it from Firebase Console → Project Settings → Service accounts → Generate new private key.'
+        'Missing FIREBASE_SERVICE_ACCOUNT_JSON in Vercel Environment Variables. Download it from Firebase Console → Project Settings → Service accounts → Generate new private key, then add it as a Secret in Vercel and Redeploy.'
       );
     }
-    const serviceAccount = JSON.parse(raw);
-    admin.initializeApp({
-      credential: admin.credential.cert(serviceAccount),
+    let serviceAccount: Record<string, string>;
+    try {
+      serviceAccount = JSON.parse(raw) as Record<string, string>;
+    } catch {
+      throw new Error(
+        'FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON. Make sure you pasted the complete contents of the downloaded service account .json file.'
+      );
+    }
+    initializeApp({
+      credential: cert(serviceAccount as Parameters<typeof cert>[0]),
     });
   }
-  return admin.firestore();
+}
+
+export function getAdminDb() {
+  ensureAdminApp();
+  return getFirestore();
 }
 
 export function getAdminFieldValue() {
-  return admin.firestore.FieldValue;
+  return FieldValue;
 }
 
 export interface VerifiedCaller {
@@ -42,9 +56,9 @@ export async function verifyCaller(
   const idToken = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
   if (!idToken) throw new Error('Missing authentication token.');
 
-  getAdminDb();
-  const decoded = await admin.auth().verifyIdToken(idToken);
-  const snap = await admin.firestore().collection('users').doc(decoded.uid).get();
+  ensureAdminApp();
+  const decoded = await getAuth().verifyIdToken(idToken);
+  const snap = await getFirestore().collection('users').doc(decoded.uid).get();
   if (!snap.exists) throw new Error('Authenticated user profile not found.');
 
   const data = snap.data()!;
@@ -70,7 +84,10 @@ export async function sendEmailViaEmailJsRest(opts: {
   templateParams: Record<string, string>;
   allowUnverified?: boolean;
   isEmailVerified?: boolean;
-}): Promise<{ status: 'SENT' | 'FAILED' | 'SKIPPED_UNVERIFIED' | 'NOT_CONFIGURED' | 'DUPLICATE'; errorMessage?: string }> {
+}): Promise<{
+  status: 'SENT' | 'FAILED' | 'SKIPPED_UNVERIFIED' | 'NOT_CONFIGURED' | 'DUPLICATE';
+  errorMessage?: string;
+}> {
   const db = getAdminDb();
   const logRef = db.collection('emailNotifications').doc(opts.dedupeKey);
 
@@ -108,8 +125,13 @@ export async function sendEmailViaEmailJsRest(opts: {
       : process.env.EMAILJS_TEMPLATE_MEETING || '';
 
   if (!serviceId || !publicKey || !privateKey || !templateId) {
-    const msg =
-      'EmailJS server secrets missing in Vercel Environment Variables (EMAILJS_SERVICE_ID, EMAILJS_PUBLIC_KEY, EMAILJS_PRIVATE_KEY, EMAILJS_TEMPLATE_OTP, EMAILJS_TEMPLATE_MEETING).';
+    const missing = [
+      !serviceId && 'EMAILJS_SERVICE_ID',
+      !publicKey && 'EMAILJS_PUBLIC_KEY',
+      !privateKey && 'EMAILJS_PRIVATE_KEY',
+      !templateId && (opts.templateKind === 'otp' ? 'EMAILJS_TEMPLATE_OTP' : 'EMAILJS_TEMPLATE_MEETING'),
+    ].filter(Boolean);
+    const msg = `Missing Vercel Environment Variable(s): ${missing.join(', ')}.`;
     await logRef.set(
       {
         notificationId: opts.dedupeKey,
